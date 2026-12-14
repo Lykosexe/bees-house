@@ -217,6 +217,11 @@ textarea.fi{resize:none;min-height:72px;}
       </div>
       <button class="btn bpa" style="margin-bottom:12px;" onclick="saveDefPrices()">Зберегти базові ціни</button>
     </div>
+    <div class="stit">Сезони (архів)</div>
+    <div class="card" id="arch-list"></div>
+    <div style="padding:0 16px 16px;">
+      <button class="btn bpa" onclick="newSeason()">🆕 Почати новий сезон (зберегти в архів)</button>
+    </div>
     <div class="stit">Дані</div>
     <div class="card">
       <div class="row"><div class="rm"><div class="rt">Виконавців</div></div><div id="st-w" style="color:var(--text2);font-weight:600;"></div></div>
@@ -413,6 +418,7 @@ function loadLocalDB(){
 function migrateDB(d){
   // Add warehouse if missing
   if(!d.warehouse) d.warehouse = {items:[], operations:[]};
+  if(!d.archives) d.archives = [];
   return d;
 }
 
@@ -850,11 +856,55 @@ function renderSettings(){
   document.getElementById('dp-m').value=dp.magazynna;
   document.getElementById('st-w').textContent=DB.workers.length;
   document.getElementById('st-r').textContent=DB.records.length;
+  renderArchives();
 }
 
 function saveDefPrices(){
   DB.defaultPrices={dadan:parseFloat(document.getElementById('dp-d').value)||DEF.dadan,ruta:parseFloat(document.getElementById('dp-r').value)||DEF.ruta,magazynna:parseFloat(document.getElementById('dp-m').value)||DEF.magazynna};
   saveDB();alert('✅ Базові ціни збережено');
+}
+
+// ── Archive / new season ──────────────────────────────────────────────────
+function archSummary(a){
+  const fr=a.records.filter(r=>r.type==='frames');
+  const frames=fr.reduce((t,r)=>t+(r.dadan||0)+(r.ruta||0)+(r.magazynna||0),0);
+  const earned=fr.reduce((t,r)=>t+(r.dadan||0)*(r.pDadan||0)+(r.ruta||0)*(r.pRuta||0)+(r.magazynna||0)*(r.pMag||0),0);
+  const paid=a.records.filter(r=>r.type==='payment').reduce((t,r)=>t+(r.amount||0),0);
+  return {frames,earned,paid,debt:earned-paid};
+}
+function renderArchives(){
+  const el=document.getElementById('arch-list');if(!el)return;
+  const arr=(DB.archives||[]).slice().reverse();
+  if(!arr.length){el.innerHTML='<div class="row"><div class="rm"><div class="rt" style="color:var(--text2)">Архіву ще немає</div></div></div>';return;}
+  el.innerHTML=arr.map(a=>{const x=archSummary(a);
+    return '<div class="row"><div class="rm"><div class="rt">'+esc(a.name)+'</div><div class="rs">'+x.frames+' рамок · зароблено '+Math.round(x.earned)+' ₴ · виплачено '+Math.round(x.paid)+' ₴</div></div>'+
+    '<button class="btn bps" style="width:auto;padding:6px 12px;margin-right:6px;" onclick="exportArchive(\''+a.id+'\')">📤</button>'+
+    '<button class="btn bpd" style="width:auto;padding:6px 12px;" onclick="delArchive(\''+a.id+'\')">🗑</button></div>';}).join('');
+}
+function esc(t){return String(t).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function newSeason(){
+  if(!DB.records.length&&!(DB.warehouse.operations||[]).length){alert('Немає що архівувати.');return;}
+  const debt=DB.workers.map(wStats).reduce((t,w)=>t+w.debt,0);
+  const name=prompt('Назва сезону для архіву:','Сезон до '+fmtDate(todayStr()));
+  if(name===null)return;
+  if(!confirm('Усі записи та операції складу підуть в архів, лічильники обнуляться (виконавці, ціни та список позицій складу залишаться).'+(Math.abs(debt)>0.5?'\n\nПоточний борг: '+Math.round(debt)+' ₴ — він також обнулиться.':'')+'\n\nПродовжити?'))return;
+  DB.archives=DB.archives||[];
+  DB.archives.push({id:gid(),name:name||('Сезон '+todayStr()),date:todayStr(),workers:JSON.parse(JSON.stringify(DB.workers)),records:DB.records,warehouse:JSON.parse(JSON.stringify(DB.warehouse)),defaultPrices:DB.defaultPrices});
+  DB.records=[];DB.warehouse.operations=[];
+  saveDB();renderHome();renderSettings();
+  alert('✅ Збережено в архів. Новий сезон розпочато.');
+}
+function exportArchive(id){
+  const a=(DB.archives||[]).find(x=>x.id===id);if(!a)return;
+  try{
+    const blob=new Blob([JSON.stringify(a,null,2)],{type:'application/json'});
+    const url=URL.createObjectURL(blob);const l=document.createElement('a');
+    l.href=url;l.download='bees-house-archive-'+a.date+'.json';document.body.appendChild(l);l.click();document.body.removeChild(l);URL.revokeObjectURL(url);
+  }catch(e){prompt('Скопіюйте:',JSON.stringify(a));}
+}
+function delArchive(id){
+  if(!confirm('Видалити цей архів назавжди?'))return;
+  DB.archives=(DB.archives||[]).filter(x=>x.id!==id);saveDB();renderSettings();
 }
 
 function clearAll(){
