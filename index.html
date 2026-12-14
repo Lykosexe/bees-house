@@ -155,7 +155,7 @@ textarea.fi{resize:none;min-height:72px;}
 
   <!-- HOME -->
   <div class="screen active" id="s-home">
-    <div class="hdr"><h1>Bees House 🐝</h1><div class="hdr-sub" id="today-date"></div></div>
+    <div class="hdr" style="position:sticky;"><button onclick="goTab('settings',null)" aria-label="Налаштування" style="position:absolute;right:16px;top:calc(var(--safe-top) + 18px);background:var(--bg2);border-radius:50%;width:38px;height:38px;font-size:20px;line-height:38px;text-align:center;">⚙️</button><h1>Bees House 🐝</h1><div class="hdr-sub" id="today-date"></div></div>
     <div class="sg">
       <div class="sc"><div class="sl">Рамок збито</div><div class="sv" id="h-frames">0</div><div class="ss">всього</div></div>
       <div class="sc"><div class="sl" id="h-dl">Загальний борг</div><div class="sv" id="h-debt">0 ₴</div><div class="ss" id="h-paid"></div></div>
@@ -522,7 +522,8 @@ function goTab(id,el){
   document.querySelectorAll('.screen').forEach(s=>s.classList.remove('active'));
   document.querySelectorAll('.tab').forEach(t=>t.classList.remove('on'));
   document.getElementById('s-'+id).classList.add('active');
-  el.classList.add('on');
+  if(el)el.classList.add('on');
+  window.scrollTo(0,0);
   if(id==='home')renderHome();
   if(id==='workers')renderWorkers();
   if(id==='add')renderAdd();
