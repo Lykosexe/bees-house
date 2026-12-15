@@ -46,6 +46,8 @@ button{font-family:inherit;cursor:pointer;border:none;background:none;color:var(
 .tabbar{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:100%;max-width:430px;background:var(--bg2);border-top:1px solid var(--sep);display:flex;padding-bottom:var(--safe-bot);z-index:100;}
 .tab{flex:1;display:flex;flex-direction:column;align-items:center;padding:8px 2px 4px;gap:3px;font-size:9px;font-weight:500;color:var(--text3);}
 .tab.on{color:var(--accent);}
+svg:not([width]){width:22px;height:22px;flex-shrink:0;}
+.fab svg{width:26px;height:26px;}
 .tab svg{width:22px;height:22px;}
 .card{background:var(--bg2);border-radius:var(--r);margin:0 16px 12px;overflow:hidden;box-shadow:var(--shadow);}
 .row{padding:13px 16px;display:flex;align-items:center;gap:12px;border-bottom:1px solid var(--sep);min-height:50px;}
@@ -344,6 +346,10 @@ textarea.fi{resize:none;min-height:72px;}
 </div>
 <div class="ov" id="m-wdetail" onclick="ovClick(event,this)">
   <div class="modal"><div class="mh"></div><div id="wdetail-body"></div></div>
+</div>
+
+<div class="ov" id="m-arch-view" onclick="ovClick(event,this)">
+  <div class="modal"><div class="mh"></div><div id="arch-view-body"></div></div>
 </div>
 
 <!-- Warehouse: add/edit item -->
@@ -879,6 +885,7 @@ function renderArchives(){
   if(!arr.length){el.innerHTML='<div class="row"><div class="rm"><div class="rt" style="color:var(--text2)">Архіву ще немає</div></div></div>';return;}
   el.innerHTML=arr.map(a=>{const x=archSummary(a);
     return '<div class="row"><div class="rm"><div class="rt">'+esc(a.name)+'</div><div class="rs">'+x.frames+' рамок · зароблено '+Math.round(x.earned)+' ₴ · виплачено '+Math.round(x.paid)+' ₴</div></div>'+
+    '<button class="btn bps" style="width:auto;padding:6px 12px;margin-right:6px;" onclick="viewArchive(\''+a.id+'\')">👁</button>'+
     '<button class="btn bps" style="width:auto;padding:6px 12px;margin-right:6px;" onclick="exportArchive(\''+a.id+'\')">📤</button>'+
     '<button class="btn bpd" style="width:auto;padding:6px 12px;" onclick="delArchive(\''+a.id+'\')">🗑</button></div>';}).join('');
 }
@@ -894,6 +901,28 @@ function newSeason(){
   DB.records=[];DB.warehouse.operations=[];
   saveDB();renderHome();renderSettings();
   alert('✅ Збережено в архів. Новий сезон розпочато.');
+}
+function viewArchive(id){
+  const a=(DB.archives||[]).find(x=>x.id===id);if(!a)return;
+  const wn=wid=>{const w=(a.workers||[]).find(x=>x.id===wid)||DB.workers.find(x=>x.id===wid);return w?w.name:'—';};
+  const per={};
+  a.records.forEach(r=>{const k=r.workerId;per[k]=per[k]||{f:0,e:0,p:0};
+    if(r.type==='frames'){per[k].f+=(r.dadan||0)+(r.ruta||0)+(r.magazynna||0);per[k].e+=(r.dadan||0)*(r.pDadan||0)+(r.ruta||0)*(r.pRuta||0)+(r.magazynna||0)*(r.pMag||0);}
+    if(r.type==='payment')per[k].p+=(r.amount||0);});
+  const sum=Object.keys(per).map(k=>'<div class="row"><div class="rm"><div class="rt">'+esc(wn(k))+'</div><div class="rs">'+per[k].f+' рам. · нарах. '+Math.round(per[k].e)+' ₴ · випл. '+Math.round(per[k].p)+' ₴</div></div></div>').join('');
+  const line=r=>{
+    let t='';
+    if(r.type==='frames'){const p=[];if(r.dadan)p.push('Дадан '+r.dadan);if(r.ruta)p.push('Рута '+r.ruta);if(r.magazynna)p.push('Маг. '+r.magazynna);t='🔨 '+p.join(', ');}
+    else if(r.type==='payment')t='💰 Виплата '+Math.round(r.amount||0)+' ₴';
+    else if(r.type==='delivery')t='📦 '+(r.items||[]).map(i=>esc(i.name)+(i.qty?' '+esc(i.qty):'')).join(', ');
+    return '<div class="row"><div class="rm"><div class="rt" style="font-size:14px;">'+t+'</div><div class="rs">'+esc(wn(r.workerId))+' · '+fmtDate(r.date)+(r.note?' · '+esc(r.note):'')+'</div></div></div>';
+  };
+  const recs=a.records.slice().sort((x,y)=>y.date.localeCompare(x.date));
+  document.getElementById('arch-view-body').innerHTML='<div class="mt">🗂 '+esc(a.name)+'</div>'+
+    '<div style="padding:0 20px 6px;font-size:13px;font-weight:600;color:var(--text2);text-transform:uppercase;">Підсумок</div><div class="card">'+(sum||'<div class="empty">—</div>')+'</div>'+
+    '<div style="padding:10px 20px 6px;font-size:13px;font-weight:600;color:var(--text2);text-transform:uppercase;">Записи ('+recs.length+')</div><div class="card" style="max-height:45vh;overflow-y:auto;">'+recs.map(line).join('')+'</div>'+
+    '<div class="fg"><button class="btn bps" onclick="closeModal(\'m-arch-view\')">Закрити</button></div>';
+  openModal('m-arch-view');
 }
 function exportArchive(id){
   const a=(DB.archives||[]).find(x=>x.id===id);if(!a)return;
