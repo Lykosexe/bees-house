@@ -114,6 +114,39 @@ test('close all button in settings', () => withApp(closeDB(), async page => {
   if (!(await page.textContent('#s-settings')).includes('Закрити всі борги в 0')) throw new Error('no button');
 }));
 
+// ── Task 4: інвентаризація ──────────────────────────────────────────────
+const whDB = () => baseDB({
+  workers: [W('w1', 'Іван')],
+  records: [frames('r1', 'w1', 660, 0, 1000)],
+  warehouse: { items: [{ id: 'm1', name: 'Бочина 230', unit: 'шт' }], operations: [] },
+});
+const stock = page => page.evaluate(() => ({
+  dadan: getFinishedQty('dadan'), ruta: getFinishedQty('ruta'), mag: getFinishedQty('magazynna'), m1: getWhItemQty('m1'),
+}));
+
+test('inventory adjusts', () => withApp(whDB(), async page => {
+  await page.evaluate(() => openInventory());
+  eq(await page.inputValue('input[data-inv-id="fp-dadan"]'), '660', 'prefilled');
+  await page.fill('input[data-inv-id="fp-dadan"]', '600');
+  await page.fill('input[data-inv-id="m1"]', '35');
+  await page.click('#m-inventory .bpa');
+  eq(await stock(page), { dadan: 600, ruta: 0, mag: 1000, m1: 35 }, 'stock');
+  const ops = (await getDB(page)).warehouse.operations.map(o => [o.itemId, o.type, o.qty, !!o.adj, o.note]);
+  eq(ops, [['fp-dadan', 'out', 60, true, 'Інвентаризація: було 660 → стало 600'],
+           ['m1', 'in', 35, true, 'Інвентаризація: було 0 → стало 35']], 'ops');
+}));
+
+test('inventory no change', () => withApp(whDB(), async page => {
+  await page.evaluate(() => openInventory());
+  await page.click('#m-inventory .bpa');
+  eq((await getDB(page)).warehouse.operations.length, 0, 'no ops');
+}));
+
+test('inventory button on warehouse', () => withApp(whDB(), async page => {
+  await page.evaluate(() => goTab('warehouse'));
+  if (!(await page.textContent('#s-warehouse .hdr')).includes('Інвентаризація')) throw new Error('no button');
+}));
+
 // @@TESTS@@
 
 (async () => {
