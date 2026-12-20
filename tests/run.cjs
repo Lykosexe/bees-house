@@ -50,6 +50,46 @@ test('loads home', () => withApp(baseDB({ workers: [W('w1', 'Іван')], record
   eq(await page.textContent('#h-frames'), '15', 'frames on home');
 }));
 
+// ── Task 2: коригування боргу ────────────────────────────────────────────
+const debtDB = () => baseDB({
+  workers: [W('w1', 'Іван'), W('w2', 'Петро')],
+  records: [frames('r1', 'w1', 10), frames('r2', 'w2', 0, 0, 10), pay('p2', 'w2', 50)],
+}); // Іван: борг 45; Петро: нараховано 30, виплачено 50 → переплата 20
+
+async function adjustVia(page, wid) {
+  await page.evaluate(() => openModal_adjust());
+  await page.selectOption('#a-worker', wid);
+  const amount = await page.inputValue('#a-amount');
+  await page.click('#m-adjust .bpa');
+  return amount;
+}
+
+test('adjust zeroes debt', () => withApp(debtDB(), async page => {
+  eq(await adjustVia(page, 'w1'), '45', 'prefilled amount');
+  eq((await debts(page))['Іван'], 0, 'debt after');
+  const rec = (await getDB(page)).records.find(r => r.adj);
+  eq([rec.type, rec.amount, rec.workerId], ['payment', 45, 'w1'], 'adj record');
+}));
+
+test('adjust overpaid', () => withApp(debtDB(), async page => {
+  eq(await adjustVia(page, 'w2'), '-20', 'prefilled amount');
+  eq((await debts(page))['Петро'], 0, 'debt after');
+}));
+
+test('paid excludes adj', () => withApp(debtDB(), async page => {
+  const before = await page.textContent('#h-paid');
+  await adjustVia(page, 'w1');
+  await page.evaluate(() => renderHome());
+  eq(await page.textContent('#h-paid'), before, 'paid on home');
+}));
+
+test('adj row label', () => withApp(debtDB(), async page => {
+  await adjustVia(page, 'w1');
+  await page.evaluate(() => openWDetail('w1'));
+  const txt = await page.textContent('#wdetail-body');
+  if (!txt.includes('Коригування')) throw new Error('no Коригування in worker detail');
+}));
+
 // @@TESTS@@
 
 (async () => {

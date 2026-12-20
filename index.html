@@ -341,6 +341,20 @@ textarea.fi{resize:none;min-height:72px;}
   </div>
 </div>
 
+<div class="ov" id="m-adjust" onclick="ovClick(event,this)">
+  <div class="modal">
+    <div class="mh"></div>
+    <div class="mt">⚖️ Коригування боргу</div>
+    <p style="padding:0 20px 10px;font-size:13px;color:var(--text2);">Для незаписаних рамок чи виплат. Сума вже підставлена так, щоб борг став 0. Плюс зменшує борг, мінус — збільшує.</p>
+    <div class="fg"><label class="fl">Виконавець</label><select class="fi" id="a-worker" onchange="updateAdjDebt()"></select></div>
+    <div id="a-debt-box" class="sbox"></div>
+    <div class="fg"><label class="fl">Сума коригування (₴)</label><input type="number" class="fi" id="a-amount" placeholder="0" style="font-size:26px;font-weight:700;"></div>
+    <div class="fg"><label class="fl">Дата</label><input type="date" class="fi" id="a-date"></div>
+    <div class="fg"><label class="fl">Коментар</label><input class="fi" id="a-reason" placeholder="Незаписані рамки, розрахунок готівкою..."></div>
+    <div class="fg"><button class="btn bpa" onclick="saveAdjustment()">Зберегти коригування</button></div>
+  </div>
+</div>
+
 <div class="ov" id="m-ddetail" onclick="ovClick(event,this)">
   <div class="modal"><div class="mh"></div><div id="ddetail-body"></div></div>
 </div>
@@ -408,6 +422,7 @@ const IC = {
   money:`<svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>`,
   trash:`<svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>`,
   edit:`<svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>`,
+  scale:`<svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><line x1="12" y1="3" x2="12" y2="21"/><line x1="5" y1="7" x2="19" y2="7"/><path d="M5 7l-3 7a3 3 0 0 0 6 0z"/><path d="M19 7l-3 7a3 3 0 0 0 6 0z"/><line x1="8" y1="21" x2="16" y2="21"/></svg>`,
   chev:`<svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>`,
   plus:`<svg fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>`,
   minus:`<svg fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" viewBox="0 0 24 24"><line x1="5" y1="12" x2="19" y2="12"/></svg>`,
@@ -488,12 +503,16 @@ const recEarned=r=>(r.dadan||0)*(r.pDadan||0)+(r.ruta||0)*(r.pRuta||0)+(r.magazy
 function wStats(w){
   const recs=DB.records.filter(r=>r.workerId===w.id);
   const earned=recs.filter(r=>r.type==='frames').reduce((s,r)=>s+recEarned(r),0);
-  const paid=recs.filter(r=>r.type==='payment').reduce((s,r)=>s+(r.amount||0),0);
+  const pays=recs.filter(r=>r.type==='payment');
+  const paid=pays.filter(r=>!r.adj).reduce((s,r)=>s+(r.amount||0),0);
+  // Коригування — це виплата з adj:true (боти рахують її як виплату, тож борг усюди однаковий)
+  const adj=pays.filter(r=>r.adj).reduce((s,r)=>s+(r.amount||0),0);
   const frames=recs.filter(r=>r.type==='frames').reduce((s,r)=>s+(r.dadan||0)+(r.ruta||0)+(r.magazynna||0),0);
-  return {...w,earned,paid,debt:earned-paid,frames,recs};
+  return {...w,earned,paid,adj,debt:Math.round((earned-paid-adj)*100)/100,frames,recs};
 }
 
-function recIcon(type){
+function recIcon(type,r){
+  if(r&&r.adj)return{ic:'scale',bg:'var(--purple-l)'};
   if(type==='frames')return{ic:'hammer',bg:'var(--orange-l)'};
   if(type==='delivery')return{ic:'box',bg:'var(--accent-l)'};
   return{ic:'money',bg:'var(--green-l)'};
@@ -502,11 +521,13 @@ function recIcon(type){
 function recTitle(r){
   if(r.type==='frames'){const p=[];if(r.dadan)p.push(`Дадан ×${r.dadan}`);if(r.ruta)p.push(`Рута ×${r.ruta}`);if(r.magazynna)p.push(`Маг. ×${r.magazynna}`);return p.join(', ')||'Рамки';}
   if(r.type==='delivery')return(r.items||[]).map(i=>i.name+(i.qty?' ×'+i.qty:'')).join(', ')||'Завезення';
+  if(r.adj)return'⚖️ Коригування'+(r.reason?': '+esc(r.reason):'');
   return`Виплата: ${fmt(r.amount)} ₴`;
 }
 
 function recAmt(r){
   if(r.type==='frames')return`<span style="color:var(--orange);font-weight:700;font-size:14px;flex-shrink:0;">+${fmt(recEarned(r))} ₴</span>`;
+  if(r.adj)return`<span style="color:var(--purple);font-weight:700;font-size:14px;flex-shrink:0;">${(r.amount||0)>=0?'−':'+'}${fmt(Math.abs(r.amount||0))} ₴</span>`;
   if(r.type==='payment')return`<span style="color:var(--green);font-weight:700;font-size:14px;flex-shrink:0;">−${fmt(r.amount)} ₴</span>`;
   return'';
 }
@@ -605,6 +626,7 @@ function renderAdd(){
     {id:'frames',ic:'hammer',bg:'var(--orange-l)',label:'Збиті рамки',desc:'Записати та нарахувати оплату'},
     {id:'delivery',ic:'box',bg:'var(--accent-l)',label:'Завезення',desc:'Матеріали та заготовки'},
     {id:'payment',ic:'money',bg:'var(--green-l)',label:'Видати гроші',desc:'Виплата виконавцю'},
+    {id:'adjust',ic:'scale',bg:'var(--purple-l)',label:'Коригування боргу',desc:'Незаписане — вийти в 0'},
   ].map(a=>`
     <div class="action-card" onclick="openModal_${a.id}()">
       <div class="row" style="padding:18px 16px;">
@@ -658,7 +680,7 @@ function renderWorkersReport(){
       const dr=byDate[date];
       const dF=dr.filter(r=>r.type==='frames').reduce((s,r)=>s+(r.dadan||0)+(r.ruta||0)+(r.magazynna||0),0);
       const dE=dr.filter(r=>r.type==='frames').reduce((s,r)=>s+recEarned(r),0);
-      const dP=dr.filter(r=>r.type==='payment').reduce((s,r)=>s+(r.amount||0),0);
+      const dP=dr.filter(r=>r.type==='payment'&&!r.adj).reduce((s,r)=>s+(r.amount||0),0);
       html+=`<div style="padding:12px 20px 6px;display:flex;justify-content:space-between;align-items:center;">
         <span style="font-size:13px;font-weight:700;color:var(--text2);">${fmtDate(date)}</span>
         <div style="display:flex;gap:6px;">
@@ -876,8 +898,9 @@ function archSummary(a){
   const fr=a.records.filter(r=>r.type==='frames');
   const frames=fr.reduce((t,r)=>t+(r.dadan||0)+(r.ruta||0)+(r.magazynna||0),0);
   const earned=fr.reduce((t,r)=>t+(r.dadan||0)*(r.pDadan||0)+(r.ruta||0)*(r.pRuta||0)+(r.magazynna||0)*(r.pMag||0),0);
-  const paid=a.records.filter(r=>r.type==='payment').reduce((t,r)=>t+(r.amount||0),0);
-  return {frames,earned,paid,debt:earned-paid};
+  const paid=a.records.filter(r=>r.type==='payment'&&!r.adj).reduce((t,r)=>t+(r.amount||0),0);
+  const adj=a.records.filter(r=>r.type==='payment'&&r.adj).reduce((t,r)=>t+(r.amount||0),0);
+  return {frames,earned,paid,adj,debt:earned-paid-adj};
 }
 function renderArchives(){
   const el=document.getElementById('arch-list');if(!el)return;
@@ -908,11 +931,12 @@ function viewArchive(id){
   const per={};
   a.records.forEach(r=>{const k=r.workerId;per[k]=per[k]||{f:0,e:0,p:0};
     if(r.type==='frames'){per[k].f+=(r.dadan||0)+(r.ruta||0)+(r.magazynna||0);per[k].e+=(r.dadan||0)*(r.pDadan||0)+(r.ruta||0)*(r.pRuta||0)+(r.magazynna||0)*(r.pMag||0);}
-    if(r.type==='payment')per[k].p+=(r.amount||0);});
+    if(r.type==='payment'&&!r.adj)per[k].p+=(r.amount||0);});
   const sum=Object.keys(per).map(k=>'<div class="row"><div class="rm"><div class="rt">'+esc(wn(k))+'</div><div class="rs">'+per[k].f+' рам. · нарах. '+Math.round(per[k].e)+' ₴ · випл. '+Math.round(per[k].p)+' ₴</div></div></div>').join('');
   const line=r=>{
     let t='';
     if(r.type==='frames'){const p=[];if(r.dadan)p.push('Дадан '+r.dadan);if(r.ruta)p.push('Рута '+r.ruta);if(r.magazynna)p.push('Маг. '+r.magazynna);t='🔨 '+p.join(', ');}
+    else if(r.adj)t='⚖️ Коригування '+((r.amount||0)>=0?'−':'+')+Math.round(Math.abs(r.amount||0))+' ₴';
     else if(r.type==='payment')t='💰 Виплата '+Math.round(r.amount||0)+' ₴';
     else if(r.type==='delivery')t='📦 '+(r.items||[]).map(i=>esc(i.name)+(i.qty?' '+esc(i.qty):'')).join(', ');
     return '<div class="row"><div class="rm"><div class="rt" style="font-size:14px;">'+t+'</div><div class="rs">'+esc(wn(r.workerId))+' · '+fmtDate(r.date)+(r.note?' · '+esc(r.note):'')+'</div></div></div>';
@@ -1038,10 +1062,8 @@ function openModal_payment(){
 }
 
 function updateDebt(){
-  const wid=document.getElementById('p-worker').value;const recs=DB.records.filter(r=>r.workerId===wid);
-  const earned=recs.filter(r=>r.type==='frames').reduce((s,r)=>s+recEarned(r),0);
-  const paid=recs.filter(r=>r.type==='payment').reduce((s,r)=>s+(r.amount||0),0);
-  const debt=earned-paid;const box=document.getElementById('p-debt-box');
+  const wid=document.getElementById('p-worker').value;const w=DB.workers.find(x=>x.id===wid);
+  const{earned,paid,debt}=w?wStats(w):{earned:0,paid:0,debt:0};const box=document.getElementById('p-debt-box');
   if(earned>0||paid>0){
     box.style.display='flex';box.style.background=debt>0?'var(--red-l)':debt<0?'var(--green-l)':'var(--bg3)';
     box.innerHTML=`<div><div style="font-size:12px;color:var(--text2);margin-bottom:2px;">Нарах.: ${fmt(earned)} ₴ · Випл.: ${fmt(paid)} ₴</div><div style="font-weight:700;color:${debt>0?'var(--red)':debt<0?'var(--green)':'var(--text2)'};">${debt>0?'Борг: '+fmt(debt)+' ₴':debt<0?'Переплата: '+fmt(Math.abs(debt))+' ₴':'Рівно ✓'}</div></div>${debt>0?`<button class="badge br" onclick="document.getElementById('p-amount').value='${debt}'">Весь борг</button>`:''}`;
@@ -1053,6 +1075,28 @@ function savePayment(){
   if(!amount){alert('Введіть суму');return;}
   DB.records.push({id:gid(),date:document.getElementById('p-date').value||todayStr(),type:'payment',workerId:wid,amount,reason:document.getElementById('p-reason').value});
   saveDB();closeModal('m-payment');renderHome();
+}
+
+// ── Debt adjustment ───────────────────────────────────────────────────────
+function openModal_adjust(){
+  document.getElementById('a-worker').innerHTML=DB.workers.map(w=>`<option value="${w.id}">${esc(w.name)}</option>`).join('');
+  document.getElementById('a-reason').value='';document.getElementById('a-date').value=todayStr();
+  updateAdjDebt();openModal('m-adjust');
+}
+
+function updateAdjDebt(){
+  const w=DB.workers.find(x=>x.id===document.getElementById('a-worker').value);if(!w)return;
+  const s=wStats(w);const box=document.getElementById('a-debt-box');
+  box.style.background=s.debt>0?'var(--red-l)':s.debt<0?'var(--green-l)':'var(--bg3)';
+  box.innerHTML=`<div style="font-weight:700;color:${s.debt>0?'var(--red)':s.debt<0?'var(--green)':'var(--text2)'};">${s.debt>0?'Борг: '+fmt(s.debt)+' ₴':s.debt<0?'Переплата: '+fmt(Math.abs(s.debt))+' ₴':'Рівно ✓'}</div>`;
+  document.getElementById('a-amount').value=s.debt;
+}
+
+function saveAdjustment(){
+  const wid=document.getElementById('a-worker').value;const amount=parseFloat(document.getElementById('a-amount').value);
+  if(!amount){alert('Введіть суму коригування');return;}
+  DB.records.push({id:gid(),date:document.getElementById('a-date').value||todayStr(),type:'payment',adj:true,workerId:wid,amount,reason:document.getElementById('a-reason').value.trim()||'Коригування'});
+  saveDB();closeModal('m-adjust');renderHome();
 }
 
 // ── Delivery detail ───────────────────────────────────────────────────────
@@ -1095,7 +1139,7 @@ function openWDetail(id){
 }
 
 function wdetailRow(r,wid){
-  const{ic,bg}=recIcon(r.type);const isD=r.type==='delivery';
+  const{ic,bg}=recIcon(r.type,r);const isD=r.type==='delivery';
   return`<div class="rrow"><div class="rrow-body" ${isD?`onclick="closeModal('m-wdetail');setTimeout(()=>openDDetail('${r.id}'),350);"`:''}>
     <div class="ri" style="background:${bg};flex-shrink:0;">${IC[ic]}</div>
     <div class="rm"><div class="rt" style="font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${recTitle(r)}</div><div class="rs">${fmtDate(r.date)}</div></div>
@@ -1104,7 +1148,7 @@ function wdetailRow(r,wid){
 }
 
 function rrowHtml(r,showWorker=false){
-  const{ic,bg}=recIcon(r.type);const w=DB.workers.find(x=>x.id===r.workerId);
+  const{ic,bg}=recIcon(r.type,r);const w=DB.workers.find(x=>x.id===r.workerId);
   const sub=showWorker&&w?w.name:(r.note||r.reason||'');const isD=r.type==='delivery';
   return`<div class="rrow"><div class="rrow-body" ${isD?`onclick="openDDetail('${r.id}')"`:''}>
     <div class="ri" style="background:${bg};flex-shrink:0;">${IC[ic]}</div>
