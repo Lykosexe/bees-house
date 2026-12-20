@@ -10,14 +10,17 @@ const tests = [];
 const test = (name, fn) => tests.push({ name, fn });
 
 let browser;
-async function withApp(db, fn, { dismissConfirm = false } = {}) {
+async function withApp(db, fn, { dismissConfirm = false, api = null, init = null } = {}) {
   const page = await browser.newPage();
   await page.route('**/*', route => {
     const u = route.request().url();
     if (u.startsWith('http://app.test/')) return route.fulfill({ body: HTML, contentType: 'text/html' });
+    // api: локальна підробка сервера (справжній сервер ніколи не викликається)
+    if (api && u.includes('workers.dev')) return api(route);
     return route.abort();
   });
   await page.addInitScript(d => { localStorage.setItem('ramy_v5', JSON.stringify(d)); }, db);
+  if (init) await init(page);
   page.on('dialog', d => {
     if (d.type() === 'confirm' && dismissConfirm) return d.dismiss();
     return d.type() === 'prompt' ? d.accept(d.defaultValue()) : d.accept();
@@ -165,6 +168,52 @@ test('negative stock carried', () => withApp(whDB(), async page => {
   await page.evaluate(() => newSeason());
   eq((await stock(page)).m1, -5, 'negative carried');
 }));
+
+// ── Попередження про відсутність зв'язку ────────────────────────────────
+const fakeServer = (db) => route => {
+  const r = route.request();
+  if (r.method() === 'GET') return route.fulfill({ body: JSON.stringify(db), contentType: 'application/json' });
+  return route.fulfill({ body: '{"ok":true}', contentType: 'application/json' });
+};
+const warnText = page => page.evaluate(() => { const el = document.getElementById('net-warn'); return el && el.offsetParent !== null ? el.textContent : ''; });
+
+test('offline open shows warning', () => withApp(debtDB(), async page => {
+  await page.waitForTimeout(300);
+  const t = await warnText(page);
+  if (!t.includes('Немає зв')) throw new Error('no offline warning, got: ' + t);
+}));
+
+test('online open no warning', () => withApp(debtDB(), async page => {
+  await page.waitForTimeout(300);
+  eq(await warnText(page), '', 'warning');
+}, { api: fakeServer(debtDB()) }));
+
+test('offline save warns and keeps flag', () => withApp(debtDB(), async page => {
+  await adjustVia(page, 'w1');
+  await page.waitForTimeout(300);
+  const t = await warnText(page);
+  if (!t.includes('Не збережено на сервері')) throw new Error('no unsynced warning, got: ' + t);
+  eq(await page.evaluate(() => localStorage.getItem('ramy_unsynced')), '1', 'flag');
+}));
+
+test('unsynced local not overwritten on open', () => withApp(debtDB(), async page => {
+  // телефон має незбережений запис; сервер віддає стару базу — локальна копія має лишитись
+  await page.waitForTimeout(300);
+  eq((await getDB(page)).records.some(r => r.id === 'local1'), true, 'local record kept');
+  const t = await warnText(page);
+  if (!t.includes('Не збережено на сервері')) throw new Error('no unsynced warning, got: ' + t);
+}, { api: fakeServer(baseDB()), init: page => page.addInitScript(() => {
+  const d = JSON.parse(localStorage.getItem('ramy_v5')); d.records.push({ id: 'local1', date: '2026-12-20', type: 'payment', workerId: 'w1', amount: 5 });
+  localStorage.setItem('ramy_v5', JSON.stringify(d)); localStorage.setItem('ramy_unsynced', '1');
+}) }));
+
+test('retry sends and clears warning', () => withApp(debtDB(), async page => {
+  await page.waitForTimeout(300);
+  await page.click('#net-warn button');
+  await page.waitForTimeout(300);
+  eq(await warnText(page), '', 'warning cleared');
+  eq(await page.evaluate(() => localStorage.getItem('ramy_unsynced')), null, 'flag cleared');
+}, { api: fakeServer(baseDB()), init: page => page.addInitScript(() => localStorage.setItem('ramy_unsynced', '1')) }));
 
 // @@TESTS@@
 

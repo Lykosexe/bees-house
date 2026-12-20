@@ -37,6 +37,10 @@ html,body{height:100%;background:var(--bg);color:var(--text);font-family:-apple-
 input,select,textarea{font-family:inherit;font-size:16px;background:transparent;color:var(--text);outline:none;border:none;width:100%;}
 input::placeholder,textarea::placeholder{color:var(--text3);}
 button{font-family:inherit;cursor:pointer;border:none;background:none;color:var(--text);font-size:16px;}
+#net-warn{margin:calc(var(--safe-top) + 8px) 12px 0;padding:10px 12px;border-radius:11px;font-size:13px;font-weight:600;line-height:1.35;align-items:center;gap:10px;background:var(--orange-l);color:var(--orange);}
+#net-warn.bad{background:var(--red-l);color:var(--red);}
+#net-warn button{flex-shrink:0;background:var(--orange);color:#fff;border-radius:8px;padding:7px 12px;font-weight:700;font-size:13px;}
+#net-warn.bad button{background:var(--red);}
 #app{display:flex;flex-direction:column;height:100%;height:var(--tg-viewport-stable-height,100dvh);max-width:430px;margin:0 auto;}
 .screen{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;padding-bottom:calc(var(--safe-bot) + 110px);display:none;}
 .screen.active{display:block;}
@@ -154,6 +158,7 @@ textarea.fi{resize:none;min-height:72px;}
 <body>
 <div class="lov" id="lov"><div class="bee">🐝</div><div style="font-size:16px;font-weight:600;">Завантаження...</div></div>
 <div id="app" style="display:none;">
+  <div id="net-warn" style="display:none;"></div>
 
   <!-- HOME -->
   <div class="screen active" id="s-home">
@@ -456,13 +461,34 @@ function migrateDB(d){
   return d;
 }
 
+// ── Попередження про зв'язок ──────────────────────────────────────────────
+// 'unsynced' — зміни є лише на цьому телефоні; 'offline' — показано копію з телефона
+const UKEY='ramy_unsynced';
+function setNetWarn(kind){
+  const el=document.getElementById('net-warn');if(!el)return;
+  if(!kind){el.style.display='none';el.innerHTML='';return;}
+  el.className=kind==='unsynced'?'bad':'';
+  el.innerHTML=kind==='unsynced'
+    ?'<div style="flex:1;">⚠️ Не збережено на сервері — немає інтернету. Зміни поки що лише на цьому телефоні.</div><button onclick="retrySync()">Відправити</button>'
+    :'<div style="flex:1;">⚠️ Немає зв\'язку з сервером. Показано копію з телефона — дані можуть бути неактуальні.</div><button onclick="retrySync()">Оновити</button>';
+  el.style.display='flex';
+}
+
+async function retrySync(){
+  if(localStorage.getItem(UKEY)){saveDB();return;}
+  if(await loadFromAPI()){setNetWarn(null);renderHome();renderSettings();}
+}
+
 function saveDB(){
-  try{localStorage.setItem(LKEY, JSON.stringify(DB));}catch(e){}
+  try{localStorage.setItem(LKEY, JSON.stringify(DB));localStorage.setItem(UKEY,'1');}catch(e){}
+  const st=t=>{const el=document.getElementById('st-s');if(el)el.textContent=t;};
+  const fail=()=>{st('💾 Локально');setNetWarn('unsynced');};
   fetch(API_URL+'/db',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(DB)})
     .then(r=>r.json()).then(d=>{
-      const el=document.getElementById('st-s');
-      if(el)el.textContent=d.ok?'☁️ Синхронізовано':'💾 Локально';
-    }).catch(()=>{const el=document.getElementById('st-s');if(el)el.textContent='💾 Локально';});
+      if(!d.ok)return fail();
+      try{localStorage.removeItem(UKEY);}catch(e){}
+      st('☁️ Синхронізовано');setNetWarn(null);
+    }).catch(fail);
 }
 
 async function loadFromAPI(){
@@ -1231,8 +1257,10 @@ function delWorker(id){const w=DB.workers.find(x=>x.id===id);if(!w||!confirm(`В
   document.getElementById('lov').style.display='none';
   document.getElementById('app').style.display='flex';
   renderHome();
+  // Незбережені зміни на телефоні не перезаписуємо копією з сервера — лише попереджаємо
+  if(localStorage.getItem(UKEY)){setNetWarn('unsynced');return;}
   const loaded=await loadFromAPI();
-  if(loaded){renderHome();renderSettings();}
+  if(loaded){renderHome();renderSettings();}else setNetWarn('offline');
 })();
 </script>
 </body>
