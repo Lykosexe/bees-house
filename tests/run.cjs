@@ -147,6 +147,25 @@ test('inventory button on warehouse', () => withApp(whDB(), async page => {
   if (!(await page.textContent('#s-warehouse .hdr')).includes('Інвентаризація')) throw new Error('no button');
 }));
 
+// ── Task 5: перенесення залишків ────────────────────────────────────────
+test('new season carries stock', () => withApp(whDB(), async page => {
+  await page.evaluate(() => { DB.warehouse.operations.push({ id: 'o1', itemId: 'm1', type: 'in', qty: 12, date: '2026-12-01', note: '' }); });
+  await page.evaluate(() => newSeason());
+  eq(await stock(page), { dadan: 660, ruta: 0, mag: 1000, m1: 12 }, 'stock after new season');
+  const db = await getDB(page);
+  eq(db.records.length, 0, 'records cleared');
+  eq(db.archives.length, 1, 'archived');
+  eq(db.archives[0].records.length, 1, 'archive keeps records');
+  eq(db.warehouse.operations.every(o => o.carry && o.note === 'Залишок з попереднього сезону'), true, 'carry ops');
+  eq((await debts(page))['Іван'], 0, 'debt reset');
+}));
+
+test('negative stock carried', () => withApp(whDB(), async page => {
+  await page.evaluate(() => { DB.warehouse.operations.push({ id: 'o1', itemId: 'm1', type: 'out', qty: 5, date: '2026-12-01', note: '' }); });
+  await page.evaluate(() => newSeason());
+  eq((await stock(page)).m1, -5, 'negative carried');
+}));
+
 // @@TESTS@@
 
 (async () => {

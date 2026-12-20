@@ -967,10 +967,13 @@ function newSeason(){
   const debt=DB.workers.map(wStats).reduce((t,w)=>t+w.debt,0);
   const name=prompt('Назва сезону для архіву:','Сезон до '+fmtDate(todayStr()));
   if(name===null)return;
-  if(!confirm('Усі записи та операції складу підуть в архів, лічильники обнуляться (виконавці, ціни та список позицій складу залишаться).'+(Math.abs(debt)>0.5?'\n\nПоточний борг: '+Math.round(debt)+' ₴ — він також обнулиться.':'')+'\n\nПродовжити?'))return;
+  if(!confirm('Усі записи та операції складу підуть в архів, лічильники обнуляться (виконавці, ціни та список позицій складу залишаться). Залишки складу перенесуться в новий сезон.'+(Math.abs(debt)>0.5?'\n\nПоточний борг: '+Math.round(debt)+' ₴ — він також обнулиться.':'')+'\n\nПродовжити?'))return;
   DB.archives=DB.archives||[];
   DB.archives.push({id:gid(),name:name||('Сезон '+todayStr()),date:todayStr(),workers:JSON.parse(JSON.stringify(DB.workers)),records:DB.records,warehouse:JSON.parse(JSON.stringify(DB.warehouse)),defaultPrices:DB.defaultPrices});
+  const left=whPositions().filter(p=>p.qty!==0);
   DB.records=[];DB.warehouse.operations=[];
+  const date=todayStr();
+  left.forEach(p=>DB.warehouse.operations.push({id:gid(),itemId:p.id,type:p.qty>0?'in':'out',qty:Math.abs(p.qty),carry:true,date,note:'Залишок з попереднього сезону'}));
   saveDB();renderHome();renderSettings();
   alert('✅ Збережено в архів. Новий сезон розпочато.');
 }
