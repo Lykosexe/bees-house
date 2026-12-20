@@ -1,0 +1,66 @@
+// Тести Mini App. Запуск: node tests/run.cjs [фільтр-назви]
+// Відкриває index.html у Chromium з тестовою базою в localStorage.
+// Прод-API та telegram.org заблоковані: тести НІКОЛИ не пишуть у справжню базу.
+const { chromium } = require('playwright');
+const fs = require('fs');
+const path = require('path');
+
+const HTML = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+const tests = [];
+const test = (name, fn) => tests.push({ name, fn });
+
+let browser;
+async function withApp(db, fn, { dismissConfirm = false } = {}) {
+  const page = await browser.newPage();
+  await page.route('**/*', route => {
+    const u = route.request().url();
+    if (u.startsWith('http://app.test/')) return route.fulfill({ body: HTML, contentType: 'text/html' });
+    return route.abort();
+  });
+  await page.addInitScript(d => { localStorage.setItem('ramy_v5', JSON.stringify(d)); }, db);
+  page.on('dialog', d => {
+    if (d.type() === 'confirm' && dismissConfirm) return d.dismiss();
+    return d.type() === 'prompt' ? d.accept(d.defaultValue()) : d.accept();
+  });
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  await page.goto('http://app.test/');
+  await page.waitForFunction(() => typeof DB !== 'undefined' && DB && document.getElementById('app').style.display === 'flex');
+  try { await fn(page); } finally { await page.close(); }
+  if (errors.length) throw new Error('Page errors: ' + errors.join('; '));
+}
+const getDB = page => page.evaluate(() => DB);
+const debts = page => page.evaluate(() => Object.fromEntries(DB.workers.map(w => [w.name, wStats(w).debt])));
+function eq(a, b, msg) {
+  if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${msg || 'not equal'}: got ${JSON.stringify(a)}, want ${JSON.stringify(b)}`);
+}
+
+// ── Фікстури ─────────────────────────────────────────────────────────────
+const W = (id, name) => ({ id, name, color: '#007aff', prices: { dadan: 4.5, ruta: 3.5, magazynna: 3 } });
+const frames = (id, workerId, dadan, ruta = 0, magazynna = 0) =>
+  ({ id, date: '2026-12-01', type: 'frames', workerId, dadan, ruta, magazynna, pDadan: 4.5, pRuta: 3.5, pMag: 3 });
+const pay = (id, workerId, amount) => ({ id, date: '2026-12-02', type: 'payment', workerId, amount, reason: '' });
+const baseDB = (over = {}) => ({
+  defaultPrices: { dadan: 4.5, ruta: 3.5, magazynna: 3 },
+  workers: [], records: [], warehouse: { items: [], operations: [] }, archives: [], ...over,
+});
+
+// ── Task 1: каркас ───────────────────────────────────────────────────────
+test('loads home', () => withApp(baseDB({ workers: [W('w1', 'Іван')], records: [frames('r1', 'w1', 10, 2, 3)] }), async page => {
+  eq(await page.textContent('#h-frames'), '15', 'frames on home');
+}));
+
+// @@TESTS@@
+
+(async () => {
+  const filter = process.argv[2] || '';
+  browser = await chromium.launch();
+  let pass = 0, fail = 0;
+  for (const t of tests.filter(t => t.name.includes(filter))) {
+    try { await t.fn(); pass++; console.log('PASS', t.name); }
+    catch (e) { fail++; console.log('FAIL', t.name, '\n   ', e.message.split('\n')[0]); }
+  }
+  await browser.close();
+  console.log(`\n${pass} passed, ${fail} failed`);
+  process.exit(fail ? 1 : 0);
+})();
