@@ -290,7 +290,8 @@ textarea.fi{resize:none;min-height:72px;}
 <div class="ov" id="m-frames" onclick="ovClick(event,this)">
   <div class="modal">
     <div class="mh"></div>
-    <div class="mt">🔨 Збиті рамки</div>
+    <div class="mt" id="mf-title">🔨 Збиті рамки</div>
+    <input type="hidden" id="edit-fid">
     <div class="fg"><label class="fl">Виконавець</label>
       <select class="fi" id="f-worker" onchange="onWorkerChange()"></select>
     </div>
@@ -337,7 +338,8 @@ textarea.fi{resize:none;min-height:72px;}
 <div class="ov" id="m-payment" onclick="ovClick(event,this)">
   <div class="modal">
     <div class="mh"></div>
-    <div class="mt">💰 Видати гроші</div>
+    <div class="mt" id="mp-title">💰 Видати гроші</div>
+    <input type="hidden" id="edit-pid">
     <div class="fg"><label class="fl">Виконавець</label><select class="fi" id="p-worker" onchange="updateDebt()"></select></div>
     <div id="p-debt-box" class="sbox" style="display:none;"></div>
     <div class="fg"><label class="fl">Сума (₴)</label><input type="number" inputmode="decimal" class="fi" id="p-amount" placeholder="0" style="font-size:26px;font-weight:700;"></div>
@@ -350,7 +352,8 @@ textarea.fi{resize:none;min-height:72px;}
 <div class="ov" id="m-adjust" onclick="ovClick(event,this)">
   <div class="modal">
     <div class="mh"></div>
-    <div class="mt">⚖️ Коригування боргу</div>
+    <div class="mt" id="ma-title">⚖️ Коригування боргу</div>
+    <input type="hidden" id="edit-aid">
     <p style="padding:0 20px 10px;font-size:13px;color:var(--text2);">Для незаписаних рамок чи виплат. Сума вже підставлена так, щоб борг став 0. Плюс зменшує борг, мінус — збільшує.</p>
     <div class="fg"><label class="fl">Виконавець</label><select class="fi" id="a-worker" onchange="updateAdjDebt()"></select></div>
     <div id="a-debt-box" class="sbox"></div>
@@ -1073,6 +1076,7 @@ function saveWorker(){
 
 // ── Frames modal ──────────────────────────────────────────────────────────
 function openModal_frames(){
+  document.getElementById('edit-fid').value='';document.getElementById('mf-title').textContent='🔨 Збиті рамки';
   document.getElementById('f-worker').innerHTML=DB.workers.map(w=>`<option value="${w.id}">${w.name}</option>`).join('');
   document.getElementById('f-d').value='';document.getElementById('f-r').value='';document.getElementById('f-m').value='';
   document.getElementById('f-note').value='';document.getElementById('f-date').value=todayStr();
@@ -1096,7 +1100,8 @@ function saveFrames(){
   const d=+(document.getElementById('f-d').value)||0,r=+(document.getElementById('f-r').value)||0,m=+(document.getElementById('f-m').value)||0;
   if(!d&&!r&&!m){alert('Введіть кількість рамок');return;}
   const pd=+(document.getElementById('f-pd').value)||DEF.dadan,pr=+(document.getElementById('f-pr').value)||DEF.ruta,pm=+(document.getElementById('f-pm').value)||DEF.magazynna;
-  DB.records.push({id:gid(),date:document.getElementById('f-date').value||todayStr(),type:'frames',workerId:wid,dadan:d,ruta:r,magazynna:m,pDadan:pd,pRuta:pr,pMag:pm,note:document.getElementById('f-note').value});
+  const editId=document.getElementById('edit-fid').value;
+  putRec({id:editId||gid(),date:document.getElementById('f-date').value||todayStr(),type:'frames',workerId:wid,dadan:d,ruta:r,magazynna:m,pDadan:pd,pRuta:pr,pMag:pm,note:document.getElementById('f-note').value});
   saveDB();closeModal('m-frames');renderHome();
 }
 
@@ -1135,13 +1140,14 @@ function saveDelivery(){
 
 // ── Payment modal ─────────────────────────────────────────────────────────
 function openModal_payment(){
+  document.getElementById('edit-pid').value='';document.getElementById('mp-title').textContent='💰 Видати гроші';
   document.getElementById('p-worker').innerHTML=DB.workers.map(w=>`<option value="${w.id}">${w.name}</option>`).join('');
   document.getElementById('p-amount').value='';document.getElementById('p-reason').value='';document.getElementById('p-date').value=todayStr();updateDebt();openModal('m-payment');
 }
 
 function updateDebt(){
   const wid=document.getElementById('p-worker').value;const w=DB.workers.find(x=>x.id===wid);
-  const{earned,paid,debt}=w?wStats(w):{earned:0,paid:0,debt:0};const box=document.getElementById('p-debt-box');
+  const{earned,paid}=w?wStats(w):{earned:0,paid:0};const debt=w?debtExcl(wid,document.getElementById('edit-pid').value):0;const box=document.getElementById('p-debt-box');
   if(earned>0||paid>0){
     box.style.display='flex';box.style.background=debt>0?'var(--red-l)':debt<0?'var(--green-l)':'var(--bg3)';
     box.innerHTML=`<div><div style="font-size:12px;color:var(--text2);margin-bottom:2px;">Нарах.: ${fmt(earned)} ₴ · Випл.: ${fmt(paid)} ₴</div><div style="font-weight:700;color:${debt>0?'var(--red)':debt<0?'var(--green)':'var(--text2)'};">${debt>0?'Борг: '+fmt(debt)+' ₴':debt<0?'Переплата: '+fmt(Math.abs(debt))+' ₴':'Рівно ✓'}</div></div>${debt>0?`<button class="badge br" onclick="document.getElementById('p-amount').value='${debt}'">Весь борг</button>`:''}`;
@@ -1151,12 +1157,14 @@ function updateDebt(){
 function savePayment(){
   const wid=document.getElementById('p-worker').value;const amount=parseFloat(document.getElementById('p-amount').value);
   if(!amount){alert('Введіть суму');return;}
-  DB.records.push({id:gid(),date:document.getElementById('p-date').value||todayStr(),type:'payment',workerId:wid,amount,reason:document.getElementById('p-reason').value});
+  const editId=document.getElementById('edit-pid').value;
+  putRec({id:editId||gid(),date:document.getElementById('p-date').value||todayStr(),type:'payment',workerId:wid,amount,reason:document.getElementById('p-reason').value});
   saveDB();closeModal('m-payment');renderHome();
 }
 
 // ── Debt adjustment ───────────────────────────────────────────────────────
 function openModal_adjust(){
+  document.getElementById('edit-aid').value='';document.getElementById('ma-title').textContent='⚖️ Коригування боргу';
   document.getElementById('a-worker').innerHTML=DB.workers.map(w=>`<option value="${w.id}">${esc(w.name)}</option>`).join('');
   document.getElementById('a-reason').value='';document.getElementById('a-date').value=todayStr();
   updateAdjDebt();openModal('m-adjust');
@@ -1164,7 +1172,7 @@ function openModal_adjust(){
 
 function updateAdjDebt(){
   const w=DB.workers.find(x=>x.id===document.getElementById('a-worker').value);if(!w)return;
-  const s=wStats(w);const box=document.getElementById('a-debt-box');
+  const s={debt:debtExcl(w.id,document.getElementById('edit-aid').value)};const box=document.getElementById('a-debt-box');
   box.style.background=s.debt>0?'var(--red-l)':s.debt<0?'var(--green-l)':'var(--bg3)';
   box.innerHTML=`<div style="font-weight:700;color:${s.debt>0?'var(--red)':s.debt<0?'var(--green)':'var(--text2)'};">${s.debt>0?'Борг: '+fmt(s.debt)+' ₴':s.debt<0?'Переплата: '+fmt(Math.abs(s.debt))+' ₴':'Рівно ✓'}</div>`;
   document.getElementById('a-amount').value=s.debt;
@@ -1184,8 +1192,51 @@ function closeAllDebts(){
 function saveAdjustment(){
   const wid=document.getElementById('a-worker').value;const amount=parseFloat(document.getElementById('a-amount').value);
   if(!amount){alert('Введіть суму коригування');return;}
-  DB.records.push({id:gid(),date:document.getElementById('a-date').value||todayStr(),type:'payment',adj:true,workerId:wid,amount,reason:document.getElementById('a-reason').value.trim()||'Коригування'});
+  const editId=document.getElementById('edit-aid').value;
+  putRec({id:editId||gid(),date:document.getElementById('a-date').value||todayStr(),type:'payment',adj:true,workerId:wid,amount,reason:document.getElementById('a-reason').value.trim()||'Коригування'});
   saveDB();closeModal('m-adjust');renderHome();
+}
+
+// ── Редагування записів ───────────────────────────────────────────────────
+// Новий запис додається; запис з наявним id замінюється (інші поля зберігаються)
+function putRec(rec){
+  const i=DB.records.findIndex(r=>r.id===rec.id);
+  if(i>=0)DB.records[i]={...DB.records[i],...rec};else DB.records.push(rec);
+}
+
+// Борг без запису, який зараз редагується (щоб «весь борг» рахувався правильно)
+function debtExcl(wid,editId){
+  const w=DB.workers.find(x=>x.id===wid);if(!w)return 0;
+  const s=wStats(w);const r=editId&&DB.records.find(x=>x.id===editId&&x.workerId===wid);
+  if(!r)return s.debt;
+  return Math.round((s.debt+(r.type==='frames'?-recEarned(r):(r.amount||0)))*100)/100;
+}
+
+const wOpts=sel=>DB.workers.map(w=>`<option value="${w.id}" ${w.id===sel?'selected':''}>${esc(w.name)}</option>`).join('');
+
+function openEditRec(id){
+  const r=DB.records.find(x=>x.id===id);if(!r)return;
+  if(r.type==='delivery'){openEditDelivery(id);return;}
+  const wd=document.getElementById('m-wdetail');const wasOpen=wd.classList.contains('open');
+  if(wasOpen)closeModal('m-wdetail');
+  setTimeout(()=>{
+    const v=(k,x)=>{document.getElementById(k).value=x??'';};
+    if(r.type==='frames'){
+      v('edit-fid',id);document.getElementById('mf-title').textContent='✏️ Редагувати рамки';
+      document.getElementById('f-worker').innerHTML=wOpts(r.workerId);
+      v('f-d',r.dadan||'');v('f-r',r.ruta||'');v('f-m',r.magazynna||'');
+      v('f-pd',r.pDadan);v('f-pr',r.pRuta);v('f-pm',r.pMag??r.pMagazynna);
+      v('f-date',r.date);v('f-note',r.note);calcTotal();openModal('m-frames');
+    }else if(r.adj){
+      v('edit-aid',id);document.getElementById('ma-title').textContent='✏️ Редагувати коригування';
+      document.getElementById('a-worker').innerHTML=wOpts(r.workerId);
+      updateAdjDebt();v('a-amount',r.amount);v('a-date',r.date);v('a-reason',r.reason);openModal('m-adjust');
+    }else{
+      v('edit-pid',id);document.getElementById('mp-title').textContent='✏️ Редагувати виплату';
+      document.getElementById('p-worker').innerHTML=wOpts(r.workerId);
+      v('p-amount',r.amount);v('p-date',r.date);v('p-reason',r.reason);updateDebt();openModal('m-payment');
+    }
+  },wasOpen?350:0);
 }
 
 // ── Delivery detail ───────────────────────────────────────────────────────
@@ -1229,20 +1280,20 @@ function openWDetail(id){
 
 function wdetailRow(r,wid){
   const{ic,bg}=recIcon(r.type,r);const isD=r.type==='delivery';
-  return`<div class="rrow"><div class="rrow-body" ${isD?`onclick="closeModal('m-wdetail');setTimeout(()=>openDDetail('${r.id}'),350);"`:''}>
+  return`<div class="rrow"><div class="rrow-body" style="cursor:pointer;" onclick="${isD?`closeModal('m-wdetail');setTimeout(()=>openDDetail('${r.id}'),350);`:`openEditRec('${r.id}')`}">
     <div class="ri" style="background:${bg};flex-shrink:0;">${IC[ic]}</div>
     <div class="rm"><div class="rt" style="font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${recTitle(r)}</div><div class="rs">${fmtDate(r.date)}</div></div>
-    ${recAmt(r)}${isD?`<div style="color:var(--accent);margin-left:2px;">${IC.chev}</div>`:''}
+    ${recAmt(r)}<div style="color:var(--accent);margin-left:2px;">${IC.chev}</div>
   </div><button class="rrow-del" onclick="delRecInDetail('${r.id}','${wid}')">${IC.trash}</button></div>`;
 }
 
 function rrowHtml(r,showWorker=false){
   const{ic,bg}=recIcon(r.type,r);const w=DB.workers.find(x=>x.id===r.workerId);
   const sub=showWorker&&w?w.name:(r.note||r.reason||'');const isD=r.type==='delivery';
-  return`<div class="rrow"><div class="rrow-body" ${isD?`onclick="openDDetail('${r.id}')"`:''}>
+  return`<div class="rrow"><div class="rrow-body" style="cursor:pointer;" onclick="${isD?`openDDetail('${r.id}')`:`openEditRec('${r.id}')`}">
     <div class="ri" style="background:${bg};flex-shrink:0;">${IC[ic]}</div>
     <div class="rm"><div class="rt" style="font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${recTitle(r)}</div>${sub?`<div class="rs">${sub}</div>`:''}</div>
-    ${recAmt(r)}${isD?`<div style="color:var(--accent);margin-left:2px;">${IC.chev}</div>`:''}
+    ${recAmt(r)}<div style="color:var(--accent);margin-left:2px;">${IC.chev}</div>
   </div></div>`;
 }
 

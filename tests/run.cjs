@@ -215,6 +215,166 @@ test('retry sends and clears warning', () => withApp(debtDB(), async page => {
   eq(await page.evaluate(() => localStorage.getItem('ramy_unsynced')), null, 'flag cleared');
 }, { api: fakeServer(baseDB()), init: page => page.addInitScript(() => localStorage.setItem('ramy_unsynced', '1')) }));
 
+// ── Редагування записів ────────────────────────────────────────────────
+const editDB = () => baseDB({
+  workers: [W('w1', 'Іван'), W('w2', 'Петро')],
+  records: [{ ...frames('r1', 'w1', 10), pDadan: 5 }, pay('p1', 'w1', 20),
+            { id: 'a1', date: '2026-12-03', type: 'payment', adj: true, workerId: 'w1', amount: 7, reason: 'Готівка' }],
+});
+const recById = async (page, id) => (await getDB(page)).records.find(r => r.id === id);
+const visible = (page, sel) => page.evaluate(s => { const el = document.querySelector(s); return !!el && el.offsetParent !== null; }, sel);
+
+test('edit frames record', () => withApp(editDB(), async page => {
+  await page.evaluate(() => openEditRec('r1'));
+  await page.waitForTimeout(400);
+  eq(await page.inputValue('#f-d'), '10', 'prefilled qty');
+  eq(await page.inputValue('#f-pd'), '5', 'record price, not worker price');
+  await page.fill('#f-d', '20');
+  await page.click('#m-frames .bpa');
+  eq((await getDB(page)).records.length, 3, 'no new record');
+  const r = await recById(page, 'r1');
+  eq([r.dadan, r.pDadan, r.workerId, r.date], [20, 5, 'w1', '2026-12-01'], 'edited');
+  // інший виконавець → його ціни
+  await page.waitForTimeout(400);
+  await page.evaluate(() => openEditRec('r1'));
+  await page.waitForTimeout(400);
+  await page.selectOption('#f-worker', 'w2');
+  await page.click('#m-frames .bpa');
+  const r2 = await recById(page, 'r1');
+  eq([r2.workerId, r2.pDadan], ['w2', 4.5], 'moved to w2');
+}));
+
+test('edit payment record', () => withApp(editDB(), async page => {
+  await page.evaluate(() => openEditRec('p1'));
+  await page.waitForTimeout(400);
+  eq(await page.inputValue('#p-amount'), '20', 'prefilled');
+  await page.fill('#p-amount', '15');
+  await page.click('#m-payment .bpa');
+  eq((await getDB(page)).records.length, 3, 'no new record');
+  eq((await recById(page, 'p1')).amount, 15, 'edited');
+}));
+
+test('edit adj record', () => withApp(editDB(), async page => {
+  await page.evaluate(() => openEditRec('a1'));
+  await page.waitForTimeout(400);
+  eq(await page.inputValue('#a-amount'), '7', 'prefilled amount, not debt');
+  eq(await page.inputValue('#a-reason'), 'Готівка', 'prefilled reason');
+  await page.fill('#a-amount', '-3');
+  await page.click('#m-adjust .bpa');
+  eq((await getDB(page)).records.length, 3, 'no new record');
+  const r = await recById(page, 'a1');
+  eq([r.amount, r.adj], [-3, true], 'edited');
+}));
+
+test('new record after edit is fresh', () => withApp(editDB(), async page => {
+  await page.evaluate(() => openEditRec('r1'));
+  await page.waitForTimeout(400);
+  await page.evaluate(() => { closeModal('m-frames'); openModal_frames(); });
+  await page.fill('#f-d', '3');
+  await page.click('#m-frames .bpa');
+  eq((await getDB(page)).records.length, 4, 'added');
+  eq((await recById(page, 'r1')).dadan, 10, 'old untouched');
+}));
+
+test('tap record in worker detail opens edit', () => withApp(editDB(), async page => {
+  await page.evaluate(() => openWDetail('w1'));
+  await page.click('#wdetail-body .rrow-body >> nth=0');
+  await page.waitForTimeout(500);
+  eq(await visible(page, '#m-frames .modal') || await visible(page, '#m-payment .modal') || await visible(page, '#m-adjust .modal'), true, 'edit modal open');
+}));
+
+// ── Простий режим ───────────────────────────────────────────────────────
+const simpleOpts = { init: page => page.addInitScript(() => localStorage.setItem('ramy_mode', 'simple')) };
+const simpleDB = () => baseDB({
+  workers: [W('w1', 'Іван'), W('w2', 'Петро')],
+  records: [frames('r1', 'w1', 10)],
+  warehouse: { items: [{ id: 'm1', name: 'Бочина 230', unit: 'шт' }], operations: [] },
+}); // Іван: борг 45
+
+test('simple mode shows simple screen', () => withApp(simpleDB(), async page => {
+  eq(await visible(page, '#s-simple'), true, 'simple screen');
+  eq(await visible(page, '.tabbar'), false, 'tabbar hidden');
+  const t = await page.textContent('#s-simple');
+  for (const s of ['Забрати рамки', 'Віддати гроші', 'Привезти матеріали', '45']) if (!t.includes(s)) throw new Error('missing ' + s);
+  await page.click('#to-full');
+  eq(await visible(page, '#s-home'), true, 'home after full');
+  eq(await page.evaluate(() => localStorage.getItem('ramy_mode')), null, 'mode cleared');
+}, simpleOpts));
+
+test('default is full mode', () => withApp(simpleDB(), async page => {
+  eq(await visible(page, '#s-home'), true, 'home');
+  eq(await visible(page, '#s-simple'), false, 'no simple');
+}));
+
+test('settings switches to simple', () => withApp(simpleDB(), async page => {
+  await page.evaluate(() => goTab('settings'));
+  await page.click('#to-simple');
+  eq(await visible(page, '#s-simple'), true, 'simple screen');
+  eq(await page.evaluate(() => localStorage.getItem('ramy_mode')), 'simple', 'mode saved');
+}));
+
+test('simple frames flow', () => withApp(simpleDB(), async page => {
+  await page.click('[data-act="frames"]');
+  await page.click('#wiz [data-wid="w1"]');
+  await page.click('#wiz [data-add="dadan:10"]');
+  await page.click('#wiz [data-add="dadan:10"]');
+  await page.click('#wiz [data-add="magazynna:1"]');
+  const body = await page.textContent('#wiz');
+  if (!body.includes('4,5')) throw new Error('price not shown');
+  if (!(await page.textContent('#wiz-total')).includes('93')) throw new Error('total wrong: ' + await page.textContent('#wiz-total'));
+  await page.click('#wiz-save');
+  const r = (await getDB(page)).records.at(-1);
+  eq([r.type, r.workerId, r.dadan, r.ruta, r.magazynna, r.pDadan, r.pMag], ['frames', 'w1', 20, 0, 1, 4.5, 3], 'record');
+  if (!(await page.textContent('#wiz')).includes('Записано')) throw new Error('no done screen');
+}, simpleOpts));
+
+test('simple frames needs count', () => withApp(simpleDB(), async page => {
+  await page.click('[data-act="frames"]');
+  await page.click('#wiz [data-wid="w1"]');
+  await page.click('#wiz-save');
+  eq((await getDB(page)).records.length, 1, 'nothing saved');
+}, simpleOpts));
+
+test('simple payment flow', () => withApp(simpleDB(), async page => {
+  await page.click('[data-act="payment"]');
+  if (!(await page.textContent('#wiz [data-wid="w1"]')).includes('45')) throw new Error('debt not on worker button');
+  await page.click('#wiz [data-wid="w1"]');
+  await page.click('#wiz-alldebt');
+  eq(await page.inputValue('#wiz-amount'), '45', 'all debt');
+  await page.click('#wiz-save');
+  eq((await debts(page))['Іван'], 0, 'debt');
+}, simpleOpts));
+
+test('simple delivery flow', () => withApp(simpleDB(), async page => {
+  await page.click('[data-act="delivery"]');
+  await page.click('#wiz [data-wid="w2"]');
+  await page.fill('#wiz input[data-mat="Бочина 230"]', '100');
+  await page.fill('#wiz-other-name', 'Цвяхи');
+  await page.fill('#wiz-other-qty', '2 кг');
+  await page.click('#wiz-save');
+  const r = (await getDB(page)).records.at(-1);
+  eq([r.type, r.workerId, r.items], ['delivery', 'w2', [{ name: 'Бочина 230', qty: '100' }, { name: 'Цвяхи', qty: '2 кг' }]], 'record');
+}, simpleOpts));
+
+test('simple back returns to workers', () => withApp(simpleDB(), async page => {
+  await page.click('[data-act="payment"]');
+  await page.click('#wiz [data-wid="w1"]');
+  await page.click('#wiz-back');
+  eq(await visible(page, '#wiz [data-wid="w2"]'), true, 'worker step');
+  await page.click('#wiz-close');
+  eq(await visible(page, '#wiz'), false, 'closed');
+}, simpleOpts));
+
+test('simple edit recent record', () => withApp(simpleDB(), async page => {
+  await page.click('#sm-recent [data-rec="r1"]');
+  eq(await page.inputValue('#wiz input[data-cnt="dadan"]'), '10', 'prefilled');
+  await page.fill('#wiz input[data-cnt="dadan"]', '12');
+  await page.click('#wiz-save');
+  const db = await getDB(page);
+  eq(db.records.length, 1, 'no new record');
+  eq(db.records[0].dadan, 12, 'edited');
+}, simpleOpts));
+
 // @@TESTS@@
 
 (async () => {
