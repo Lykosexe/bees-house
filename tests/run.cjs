@@ -90,6 +90,30 @@ test('adj row label', () => withApp(debtDB(), async page => {
   if (!txt.includes('Коригування')) throw new Error('no Коригування in worker detail');
 }));
 
+// ── Task 3: закрити всі борги ───────────────────────────────────────────
+const closeDB = () => baseDB({
+  workers: [W('w1', 'Іван'), W('w2', 'Петро'), W('w3', 'Олег')],
+  records: [frames('r1', 'w1', 3), pay('p1', 'w1', 0.0), frames('r2', 'w2', 0, 0, 10), pay('p2', 'w2', 50),
+            frames('r3', 'w3', 0, 0, 2), pay('p3', 'w3', 6)],
+}); // Іван 13.5 (дробова ціна), Петро −20, Олег 0
+
+test('close all', () => withApp(closeDB(), async page => {
+  await page.evaluate(() => closeAllDebts());
+  eq(await debts(page), { 'Іван': 0, 'Петро': 0, 'Олег': 0 }, 'debts');
+  const adj = (await getDB(page)).records.filter(r => r.adj).map(r => [r.workerId, r.amount]);
+  eq(adj, [['w1', 13.5], ['w2', -20]], 'adj records');
+}));
+
+test('close all cancel', () => withApp(closeDB(), async page => {
+  await page.evaluate(() => closeAllDebts());
+  eq((await getDB(page)).records.filter(r => r.adj).length, 0, 'no records');
+}, { dismissConfirm: true }));
+
+test('close all button in settings', () => withApp(closeDB(), async page => {
+  await page.evaluate(() => goTab('settings'));
+  if (!(await page.textContent('#s-settings')).includes('Закрити всі борги в 0')) throw new Error('no button');
+}));
+
 // @@TESTS@@
 
 (async () => {

@@ -222,6 +222,7 @@ textarea.fi{resize:none;min-height:72px;}
     <div class="stit">Сезони (архів)</div>
     <div class="card" id="arch-list"></div>
     <div style="padding:0 16px 16px;">
+      <button class="btn bps" style="margin-bottom:10px;" onclick="closeAllDebts()">⚖️ Закрити всі борги в 0</button>
       <button class="btn bpa" onclick="newSeason()">🆕 Почати новий сезон (зберегти в архів)</button>
     </div>
     <div class="stit">Дані</div>
@@ -1090,6 +1091,17 @@ function updateAdjDebt(){
   box.style.background=s.debt>0?'var(--red-l)':s.debt<0?'var(--green-l)':'var(--bg3)';
   box.innerHTML=`<div style="font-weight:700;color:${s.debt>0?'var(--red)':s.debt<0?'var(--green)':'var(--text2)'};">${s.debt>0?'Борг: '+fmt(s.debt)+' ₴':s.debt<0?'Переплата: '+fmt(Math.abs(s.debt))+' ₴':'Рівно ✓'}</div>`;
   document.getElementById('a-amount').value=s.debt;
+}
+
+function closeAllDebts(){
+  const list=DB.workers.map(wStats).filter(s=>Math.abs(s.debt)>=0.5);
+  if(!list.length){alert('Усі борги вже 0 ✓');return;}
+  const lines=list.map(s=>'• '+s.name+': '+(s.debt>0?'борг '+fmt(s.debt):'переплата '+fmt(Math.abs(s.debt)))+' ₴').join('\n');
+  if(!confirm('Записати коригування, щоб у всіх вийшов 0?\n\n'+lines))return;
+  const date=todayStr();
+  list.forEach(s=>DB.records.push({id:gid(),date,type:'payment',adj:true,workerId:s.id,amount:s.debt,reason:'Закриття боргу в 0'}));
+  saveDB();renderHome();renderSettings();
+  alert('✅ Борги закрито в 0');
 }
 
 function saveAdjustment(){
