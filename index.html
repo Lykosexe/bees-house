@@ -153,6 +153,29 @@ textarea.fi{resize:none;min-height:72px;}
 .seg{display:flex;background:var(--bg3);border-radius:10px;padding:3px;margin:0 16px 14px;}
 .seg-btn{flex:1;padding:7px;border-radius:8px;font-size:14px;font-weight:600;text-align:center;color:var(--text2);}
 .seg-btn.on{background:var(--bg2);color:var(--text);box-shadow:0 1px 4px rgba(0,0,0,.1);}
+/* Простий режим */
+body.simple .tabbar{display:none;}
+.sm-stock{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;padding:0 16px 10px;}
+.sm-stock .sc{padding:12px 8px;text-align:center;}
+.sm-act{display:flex;align-items:center;gap:16px;width:calc(100% - 32px);margin:0 16px 12px;padding:20px 18px;border-radius:18px;font-size:21px;font-weight:700;box-shadow:var(--shadow);text-align:left;}
+.sm-act span{font-size:34px;}
+#wiz input[type=date]{color-scheme:light dark;}
+#wiz{position:fixed;inset:0;background:var(--bg);z-index:300;display:none;flex-direction:column;max-width:430px;margin:0 auto;}
+#wiz.open{display:flex;}
+.wz-hd{display:flex;align-items:center;justify-content:space-between;padding:calc(var(--safe-top) + 10px) 10px 4px;}
+.wz-hd button{font-size:17px;font-weight:600;color:var(--accent);padding:10px;}
+.wz-body{flex:1;overflow-y:auto;padding:0 16px calc(var(--safe-bot) + 24px);}
+.wz-q{font-size:26px;font-weight:700;margin:4px 2px 16px;}
+.wz-w{width:100%;display:flex;align-items:center;gap:14px;background:var(--bg2);border-radius:16px;padding:16px;margin-bottom:10px;font-size:21px;font-weight:600;box-shadow:var(--shadow);text-align:left;}
+.wz-card{background:var(--bg2);border-radius:16px;padding:14px;margin-bottom:12px;box-shadow:var(--shadow);}
+.wz-row{display:flex;gap:6px;align-items:center;margin-top:10px;}
+.wz-row input{flex:1;min-width:0;text-align:center;font-size:26px;font-weight:700;background:var(--bg3);border-radius:10px;padding:8px 4px;}
+.wz-row button{min-width:48px;height:48px;border-radius:10px;background:var(--accent-l);color:var(--accent);font-size:17px;font-weight:700;}
+.wz-save{width:100%;padding:18px;border-radius:16px;background:var(--green);color:#fff;font-size:20px;font-weight:700;margin-top:6px;}
+.wz-big{width:100%;font-size:34px;font-weight:700;text-align:center;background:var(--bg2);border-radius:14px;padding:14px;margin-bottom:10px;box-shadow:var(--shadow);}
+.wz-mat{display:flex;gap:8px;align-items:center;padding:10px 0;border-bottom:1px solid var(--sep);font-size:18px;}
+.wz-mat:last-child{border-bottom:none;}
+.wz-mat input{width:110px;flex-shrink:0;text-align:center;font-size:20px;font-weight:700;background:var(--bg3);border-radius:10px;padding:8px;}
 </style>
 </head>
 <body>
@@ -172,6 +195,9 @@ textarea.fi{resize:none;min-height:72px;}
     <div class="stit">Сьогодні</div>
     <div class="card" id="h-today"></div>
   </div>
+
+  <!-- SIMPLE (простий режим для помічників) -->
+  <div class="screen" id="s-simple"></div>
 
   <!-- WORKERS -->
   <div class="screen" id="s-workers">
@@ -230,6 +256,11 @@ textarea.fi{resize:none;min-height:72px;}
       <button class="btn bps" style="margin-bottom:10px;" onclick="closeAllDebts()">⚖️ Закрити всі борги в 0</button>
       <button class="btn bpa" onclick="newSeason()">🆕 Почати новий сезон (зберегти в архів)</button>
     </div>
+    <div class="stit">Вигляд на цьому телефоні</div>
+    <div style="padding:0 16px 16px;">
+      <button class="btn bpg" id="to-simple" onclick="setMode('simple')">👆 Простий вигляд (великі кнопки)</button>
+      <p style="font-size:13px;color:var(--text2);margin-top:8px;">Для помічників: три великі кнопки і запис крок за кроком. Повернутися — кнопка «Повний вигляд» внизу.</p>
+    </div>
     <div class="stit">Дані</div>
     <div class="card">
       <div class="row"><div class="rm"><div class="rt">Виконавців</div></div><div id="st-w" style="color:var(--text2);font-weight:600;"></div></div>
@@ -266,6 +297,9 @@ textarea.fi{resize:none;min-height:72px;}
     </button>
   </nav>
 </div>
+
+<!-- Покроковий запис для простого режиму -->
+<div id="wiz"><div class="wz-hd"><button id="wiz-back" onclick="wizBack()">‹ Назад</button><button id="wiz-close" onclick="wizClose()">✕</button></div><div class="wz-body" id="wiz-body"></div></div>
 
 <!-- MODALS -->
 <div class="ov" id="m-worker" onclick="ovClick(event,this)">
@@ -606,6 +640,7 @@ function goTab(id,el){
   if(id==='report')renderReport();
   if(id==='warehouse')renderWarehouse();
   if(id==='settings')renderSettings();
+  if(id==='simple')renderSimple();
 }
 
 function goTabByIdx(i){
@@ -639,6 +674,7 @@ function renderHome(){
   const tRecs=DB.records.filter(r=>r.date===today).slice(-8).reverse();
   const tEl=document.getElementById('h-today');
   tEl.innerHTML=tRecs.length?tRecs.map(r=>rrowHtml(r,true)).join(''):`<div class="empty" style="padding:16px;">Ще немає записів сьогодні</div>`;
+  if(isSimple())renderSimple();
 }
 
 // ── Workers ───────────────────────────────────────────────────────────────
@@ -1300,6 +1336,155 @@ function rrowHtml(r,showWorker=false){
 function delRecInDetail(recId,wid){if(!confirm('Видалити цей запис?'))return;DB.records=DB.records.filter(r=>r.id!==recId);saveDB();openWDetail(wid);renderHome();}
 function delWorker(id){const w=DB.workers.find(x=>x.id===id);if(!w||!confirm(`Видалити ${w.name}? Записи залишаться.`))return;DB.workers=DB.workers.filter(x=>x.id!==id);saveDB();closeModal('m-wdetail');renderHome();renderWorkers();}
 
+// ── Простий режим ─────────────────────────────────────────────────────────
+const MKEY='ramy_mode';
+function isSimple(){try{return localStorage.getItem(MKEY)==='simple';}catch(e){return false;}}
+function setMode(m){
+  try{if(m==='simple')localStorage.setItem(MKEY,'simple');else localStorage.removeItem(MKEY);}catch(e){}
+  applyMode();
+}
+function applyMode(){
+  const s=isSimple();document.body.classList.toggle('simple',s);
+  if(s)goTab('simple',null);else if(document.getElementById('s-simple').classList.contains('active'))goTab('home',document.querySelectorAll('.tab')[0]);
+}
+
+function sortedRecs(){
+  return DB.records.map((r,i)=>[r,i]).sort((a,b)=>b[0].date.localeCompare(a[0].date)||b[1]-a[1]).map(x=>x[0]);
+}
+
+function renderSimple(){
+  const el=document.getElementById('s-simple');
+  const tD=DB.workers.map(wStats).reduce((s,w)=>s+w.debt,0);
+  const stock=FINISHED_PRODUCTS.map(fp=>({name:fp.frameKey==='magazynna'?'Маг.':fp.name.split(' ')[0],q:getFinishedQty(fp.frameKey)}));
+  const recent=sortedRecs().slice(0,6);
+  el.innerHTML=`
+    <div class="hdr"><h1>Bees House 🐝</h1><div class="hdr-sub">${new Date().toLocaleDateString('uk-UA',{weekday:'long',day:'numeric',month:'long'})}</div></div>
+    <div class="stit" style="padding-top:4px;">На складі, рамок</div>
+    <div class="sm-stock">${stock.map(x=>`<div class="sc"><div class="sl">${x.name}</div><div class="sv">${fmt(x.q)}</div></div>`).join('')}</div>
+    <div class="sbox" style="background:${tD>0?'var(--red-l)':'var(--bg3)'};"><span style="font-size:16px;color:var(--text2);">${tD>=0?'Борг працівникам':'Переплата'}</span><span style="font-size:24px;font-weight:700;color:${tD>0?'var(--red)':'var(--text)'};">${fmt(Math.abs(tD))} ₴</span></div>
+    <button class="sm-act" data-act="frames" style="background:var(--orange-l);color:var(--orange);" onclick="wizStart('frames')"><span>🔨</span>Забрати рамки</button>
+    <button class="sm-act" data-act="payment" style="background:var(--green-l);color:var(--green);" onclick="wizStart('payment')"><span>💰</span>Віддати гроші</button>
+    <button class="sm-act" data-act="delivery" style="background:var(--accent-l);color:var(--accent);" onclick="wizStart('delivery')"><span>📦</span>Привезти матеріали</button>
+    <div class="stit">Останні записи · натисніть, щоб виправити</div>
+    <div class="card" id="sm-recent">${recent.length?recent.map(r=>{const w=DB.workers.find(x=>x.id===r.workerId);const{ic,bg}=recIcon(r.type,r);
+      return`<div class="row" style="cursor:pointer;" data-rec="${r.id}" onclick="wizEdit('${r.id}')"><div class="ri" style="background:${bg};">${IC[ic]}</div><div class="rm"><div class="rt" style="font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${recTitle(r)}</div><div class="rs">${w?esc(w.name)+' · ':''}${fmtDate(r.date)}</div></div>${recAmt(r)}</div>`;}).join(''):`<div class="empty" style="padding:16px;">Ще немає записів</div>`}</div>
+    <div style="padding:4px 16px 16px;"><button class="btn bps" id="to-full" onclick="setMode('full')">📊 Повний вигляд</button></div>`;
+}
+
+// ── Покроковий запис ──────────────────────────────────────────────────────
+let WZ=null;
+const CNT=[{k:'dadan',n:'Дадан',c:'var(--orange)',p:'d'},{k:'ruta',n:'Рута',c:'var(--accent)',p:'r'},{k:'magazynna',n:'Магазинна',c:'var(--green)',p:'m'}];
+
+function wizStart(type){
+  WZ={type,wid:null,edit:null,date:todayStr()};
+  document.getElementById('wiz').classList.add('open');
+  if(DB.workers.length===1)wizPick(DB.workers[0].id);else wizWho();
+}
+
+function wizEdit(id){
+  const r=DB.records.find(x=>x.id===id);if(!r)return;
+  if(r.adj){openEditRec(id);return;}
+  WZ={type:r.type,wid:r.workerId,edit:id,date:r.date,
+    cnt:{dadan:r.dadan||0,ruta:r.ruta||0,magazynna:r.magazynna||0},
+    prices:{d:r.pDadan,r:r.pRuta,m:r.pMag??r.pMagazynna},amount:r.amount,reason:r.reason||'',items:r.items||[]};
+  document.getElementById('wiz').classList.add('open');wizHow();
+}
+
+function wizClose(){document.getElementById('wiz').classList.remove('open');WZ=null;renderHome();}
+function wizBack(){if(WZ&&WZ.step==='how')wizWho();else wizClose();}
+
+function wizWho(){
+  WZ.step='who';const b=document.getElementById('wiz-body');
+  const q={frames:'У кого забрали рамки?',payment:'Кому віддали гроші?',delivery:'Кому привезли матеріали?'}[WZ.type];
+  if(!DB.workers.length){b.innerHTML=`<div class="wz-q">${q}</div><div class="empty">Спочатку додайте виконавця в повному вигляді</div>`;return;}
+  b.innerHTML=`<div class="wz-q">${q}</div>`+DB.workers.map(w=>{const s=wStats(w);const c=w.color||COLORS[0];
+    return`<button class="wz-w" data-wid="${w.id}" onclick="wizPick('${w.id}')"><div class="av" style="width:46px;height:46px;background:${c}25;"><span style="color:${c};font-size:20px;">${esc((w.name||'?')[0].toUpperCase())}</span></div><div style="flex:1;">${esc(w.name)}</div>${WZ.type!=='delivery'&&s.debt?`<span class="badge ${s.debt>0?'br':'bg'}" style="font-size:14px;">${s.debt>0?'Борг '+fmt(s.debt):'+'+fmt(-s.debt)} ₴</span>`:''}</button>`;}).join('');
+}
+
+function wizPick(wid){
+  const keep=WZ.edit&&WZ.wid===wid;WZ.wid=wid;
+  if(!keep){const w=DB.workers.find(x=>x.id===wid);WZ.prices=wp(w);if(!WZ.edit)Object.assign(WZ,{cnt:{dadan:0,ruta:0,magazynna:0},amount:'',reason:'',items:[]});}
+  wizHow();
+}
+
+function wizHow(){
+  WZ.step='how';const b=document.getElementById('wiz-body');const w=DB.workers.find(x=>x.id===WZ.wid);
+  const head=`<div style="font-size:16px;color:var(--text2);margin:0 2px 2px;">${WZ.edit?'✏️ Виправлення · ':''}${esc(w?w.name:'')}</div>`;
+  const date=`<div style="display:flex;align-items:center;gap:10px;margin:6px 2px 12px;color:var(--text2);font-size:15px;">Дата:<input type="date" id="wiz-date" value="${WZ.date}" onchange="WZ.date=this.value||todayStr()" style="width:auto;color:var(--text2);"></div>`;
+  const del=WZ.edit?`<button onclick="wizDelete()" style="width:100%;margin-top:14px;padding:12px;color:var(--red);font-size:16px;">🗑 Видалити цей запис</button>`:'';
+  let mid='';
+  if(WZ.type==='frames'){
+    mid=`<div class="wz-q">Скільки рамок?</div>`+CNT.map(c=>`<div class="wz-card">
+      <div style="display:flex;justify-content:space-between;align-items:baseline;"><span style="font-size:20px;font-weight:700;color:${c.c};">${c.n}</span><span style="font-size:15px;color:var(--text2);">${fmt(WZ.prices[c.p])} ₴/шт</span></div>
+      <div class="wz-row"><button data-add="${c.k}:-1">−</button><input type="number" inputmode="numeric" min="0" placeholder="0" data-cnt="${c.k}" value="${WZ.cnt[c.k]||''}" oninput="WZ.cnt['${c.k}']=Math.max(0,+this.value||0);wizTotal()"><button data-add="${c.k}:1">+1</button><button data-add="${c.k}:10">+10</button><button data-add="${c.k}:50">+50</button></div></div>`).join('')
+      +`<div class="sbox" style="margin:0 0 10px;background:var(--orange-l);"><span style="font-size:16px;color:var(--text2);">Разом</span><span id="wiz-total" style="font-size:24px;font-weight:700;color:var(--orange);"></span></div>`;
+  }else if(WZ.type==='payment'){
+    const debt=debtExcl(WZ.wid,WZ.edit);
+    mid=`<div class="wz-q">Скільки грошей?</div>
+      <div class="sbox" style="margin:0 0 12px;background:${debt>0?'var(--red-l)':'var(--bg3)'};"><span style="font-size:16px;color:var(--text2);">${debt>=0?'Борг':'Переплата'}</span><span style="font-size:22px;font-weight:700;color:${debt>0?'var(--red)':'var(--text)'};">${fmt(Math.abs(debt))} ₴</span></div>
+      <input type="number" inputmode="decimal" class="wz-big" id="wiz-amount" placeholder="0 ₴" value="${WZ.amount??''}" oninput="WZ.amount=this.value;wizTotal()">
+      ${debt>0?`<button id="wiz-alldebt" class="btn bpo" style="margin-bottom:12px;font-size:18px;" onclick="WZ.amount='${debt}';document.getElementById('wiz-amount').value='${debt}';wizTotal()">Весь борг · ${fmt(debt)} ₴</button>`:''}
+      <input class="fi" id="wiz-reason" placeholder="За що (необов'язково)" value="${esc(WZ.reason||'')}" oninput="WZ.reason=this.value" style="margin-bottom:4px;">`;
+  }else{
+    const names=[];const add=n=>{n=(n||'').trim();if(n&&!names.includes(n))names.push(n);};
+    DB.warehouse.items.forEach(i=>add(i.name));DB.records.filter(r=>r.type==='delivery').forEach(r=>(r.items||[]).forEach(i=>add(i.name)));
+    (WZ.items||[]).forEach(i=>add(i.name));
+    const q=n=>{const it=(WZ.items||[]).find(i=>i.name===n);return it?it.qty:'';};
+    mid=`<div class="wz-q">Що привезли?</div><div class="wz-card" style="padding:4px 14px;">`
+      +names.map(n=>`<div class="wz-mat"><div style="flex:1;">${esc(n)}</div><input data-mat="${esc(n)}" placeholder="к-сть" value="${esc(q(n))}"></div>`).join('')
+      +`<div class="wz-mat"><input id="wiz-other-name" placeholder="Інше: назва" style="flex:1;min-width:0;width:auto;text-align:left;font-weight:500;"><input id="wiz-other-qty" placeholder="к-сть"></div></div>`;
+  }
+  b.innerHTML=head+mid+date+`<button class="wz-save" id="wiz-save" onclick="wizSave()">Записати</button>`+del;
+  b.querySelectorAll('[data-add]').forEach(btn=>btn.onclick=()=>{
+    const[k,n]=btn.dataset.add.split(':');WZ.cnt[k]=Math.max(0,(WZ.cnt[k]||0)+(+n));
+    b.querySelector(`[data-cnt="${k}"]`).value=WZ.cnt[k]||'';wizTotal();
+  });
+  wizTotal();
+}
+
+function wizSum(){const c=WZ.cnt||{},p=WZ.prices||{};return(c.dadan||0)*(p.d||0)+(c.ruta||0)*(p.r||0)+(c.magazynna||0)*(p.m||0);}
+
+function wizTotal(){
+  const s=document.getElementById('wiz-save');if(!s)return;
+  if(WZ.type==='frames'){
+    const c=WZ.cnt,n=(c.dadan||0)+(c.ruta||0)+(c.magazynna||0),t=wizSum();
+    document.getElementById('wiz-total').textContent=`${n} шт · ${fmt(t)} ₴`;
+    s.textContent=n?`Записати · ${fmt(t)} ₴`:'Записати';
+  }else if(WZ.type==='payment'){const a=parseFloat(WZ.amount);s.textContent=a?`Записати · ${fmt(a)} ₴`:'Записати';}
+}
+
+function wizSave(){
+  const base={id:WZ.edit||gid(),date:WZ.date||todayStr(),workerId:WZ.wid};let rec;
+  if(WZ.type==='frames'){
+    const c=WZ.cnt;if(!c.dadan&&!c.ruta&&!c.magazynna){alert('Вкажіть, скільки рамок');return;}
+    rec={...base,type:'frames',dadan:c.dadan||0,ruta:c.ruta||0,magazynna:c.magazynna||0,pDadan:WZ.prices.d,pRuta:WZ.prices.r,pMag:WZ.prices.m};
+    if(!WZ.edit)rec.note='';
+  }else if(WZ.type==='payment'){
+    const a=parseFloat(document.getElementById('wiz-amount').value);if(!a){alert('Вкажіть суму');return;}
+    rec={...base,type:'payment',amount:a,reason:(document.getElementById('wiz-reason').value||'').trim()};
+  }else{
+    const items=[];document.querySelectorAll('#wiz-body [data-mat]').forEach(i=>{const q=i.value.trim();if(q)items.push({name:i.dataset.mat,qty:q});});
+    const on=document.getElementById('wiz-other-name').value.trim(),oq=document.getElementById('wiz-other-qty').value.trim();
+    if(on)items.push({name:on,qty:oq});
+    if(!items.length){alert('Вкажіть, що привезли');return;}
+    rec={...base,type:'delivery',items};if(!WZ.edit)rec.note='';
+  }
+  putRec(rec);saveDB();renderHome();wizDone(rec);
+}
+
+function wizDelete(){
+  if(!confirm('Видалити цей запис?'))return;
+  DB.records=DB.records.filter(r=>r.id!==WZ.edit);saveDB();wizClose();
+}
+
+function wizDone(rec){
+  WZ.step='done';const w=DB.workers.find(x=>x.id===rec.workerId);
+  document.getElementById('wiz-body').innerHTML=`<div style="text-align:center;padding-top:40px;">
+    <div style="font-size:80px;">✅</div><div style="font-size:28px;font-weight:700;margin:10px 0 18px;">${WZ.edit?'Виправлено':'Записано'}</div>
+    <div class="wz-card" style="text-align:left;"><div style="font-size:18px;font-weight:600;">${recTitle(rec)}</div><div style="display:flex;justify-content:space-between;margin-top:6px;color:var(--text2);"><span>${w?esc(w.name):''} · ${fmtDate(rec.date)}</span>${recAmt(rec)}</div></div>
+    <button class="wz-save" style="background:var(--accent);" onclick="wizClose()">Готово</button></div>`;
+}
+
 // ── Init ──────────────────────────────────────────────────────────────────
 (async function init(){
   const local=loadLocalDB();
@@ -1307,7 +1492,7 @@ function delWorker(id){const w=DB.workers.find(x=>x.id===id);if(!w||!confirm(`В
   if(!DB.warehouse)DB.warehouse={items:[],operations:[]};
   document.getElementById('lov').style.display='none';
   document.getElementById('app').style.display='flex';
-  renderHome();
+  renderHome();applyMode();
   // Незбережені зміни на телефоні не перезаписуємо копією з сервера — лише попереджаємо
   if(localStorage.getItem(UKEY)){setNetWarn('unsynced');return;}
   const loaded=await loadFromAPI();
