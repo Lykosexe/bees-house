@@ -443,6 +443,34 @@ test('simple edit delivery shows plain number for bags', () => withApp(baseDB({
   eq(await page.inputValue('#wiz input[data-mat="Бочина 300"]'), '6', 'prefill');
 }, simpleOpts));
 
+// ── Остання ціна запам'ятовується ────────────────────────────────────────
+const newFrames = async (page, wid, price, date) => {
+  await page.evaluate(() => openModal_frames());
+  await page.waitForTimeout(350);
+  await page.selectOption('#f-worker', wid);
+  await page.fill('#f-d', '10');
+  await page.fill('#f-pd', price);
+  if (date) await page.fill('#f-date', date);
+  await page.click('#m-frames .bpa');
+  await page.waitForTimeout(350);
+};
+test('last frame price is remembered', () => withApp(debtDB(), async page => {
+  await newFrames(page, 'w1', '5.2');
+  await page.evaluate(() => openModal_frames());
+  await page.waitForTimeout(350);
+  await page.selectOption('#f-worker', 'w2');
+  await page.selectOption('#f-worker', 'w1');
+  eq(await page.inputValue('#f-pd'), '5.2', 'full mode prefill');
+  eq(await page.evaluate(() => wp(DB.workers.find(w => w.id === 'w1')).d), 5.2, 'worker price');
+  eq(await page.evaluate(() => wp(DB.workers.find(w => w.id === 'w2')).d), 4.5, 'other worker untouched');
+}));
+
+test('backdated frames record keeps current price', () => withApp(debtDB(), async page => {
+  await newFrames(page, 'w1', '5.2');
+  await newFrames(page, 'w1', '3.9', '2026-11-01');
+  eq(await page.evaluate(() => wp(DB.workers.find(w => w.id === 'w1')).d), 5.2, 'price from newest record');
+}));
+
 // @@TESTS@@
 
 (async () => {

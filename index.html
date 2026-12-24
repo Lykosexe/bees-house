@@ -581,6 +581,12 @@ const fmtDate=iso=>new Date(iso+'T00:00:00').toLocaleDateString('uk-UA',{day:'2-
 const fmtMonth=iso=>{const d=new Date(iso+'T00:00:00');return d.toLocaleDateString('uk-UA',{month:'long',year:'numeric'});};
 const fmt=n=>{const f=Math.round((+n||0)*100)/100;return f%1===0?f.toLocaleString('uk-UA'):f.toLocaleString('uk-UA',{minimumFractionDigits:2,maximumFractionDigits:2});};
 const wp=w=>({d:w.prices?.dadan??DEF.dadan,r:w.prices?.ruta??DEF.ruta,m:w.prices?.magazynna??DEF.magazynna});
+// Ціна з найсвіжішого запису рамок стає ціною виконавця: наступного разу підставиться вона.
+function rememberPrices(wid,recId){
+  const w=DB.workers.find(x=>x.id===wid);if(!w)return;
+  let last=null;DB.records.forEach(r=>{if(r.type==='frames'&&r.workerId===wid&&(!last||r.date>=last.date))last=r;});
+  if(last&&last.id===recId)w.prices={dadan:last.pDadan,ruta:last.pRuta,magazynna:last.pMag??last.pMagazynna};
+}
 const recEarned=r=>(r.dadan||0)*(r.pDadan||0)+(r.ruta||0)*(r.pRuta||0)+(r.magazynna||0)*(r.pMag||r.pMagazynna||0);
 
 function wStats(w){
@@ -1144,7 +1150,9 @@ function saveFrames(){
   if(!d&&!r&&!m){alert('Введіть кількість рамок');return;}
   const pd=+(document.getElementById('f-pd').value)||DEF.dadan,pr=+(document.getElementById('f-pr').value)||DEF.ruta,pm=+(document.getElementById('f-pm').value)||DEF.magazynna;
   const editId=document.getElementById('edit-fid').value;
-  putRec({id:editId||gid(),date:document.getElementById('f-date').value||todayStr(),type:'frames',workerId:wid,dadan:d,ruta:r,magazynna:m,pDadan:pd,pRuta:pr,pMag:pm,note:document.getElementById('f-note').value});
+  const id=editId||gid();
+  putRec({id,date:document.getElementById('f-date').value||todayStr(),type:'frames',workerId:wid,dadan:d,ruta:r,magazynna:m,pDadan:pd,pRuta:pr,pMag:pm,note:document.getElementById('f-note').value});
+  rememberPrices(wid,id);
   saveDB();closeModal('m-frames');renderHome();
 }
 
