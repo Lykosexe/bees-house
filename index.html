@@ -1151,7 +1151,7 @@ function saveFrames(){
 // ── Delivery modal ────────────────────────────────────────────────────────
 // ── Матеріали завезення: один порядок для обох режимів ──────────────────
 // Верхи різні (300/145), низ один на всі рамки, бочини за розміром, далі дрібне.
-// Бочини: до 25 — це мішки, від 25 — кількість на рамки.
+// Бочини: до 25 — це мішки (насипом), від 25 — штуки зі складу, пачка = 25 шт.
 const MATS=[
   {n:'Верх 300',t:s=>/верх/.test(s)&&/300/.test(s)},
   {n:'Верх 145',t:s=>/верх/.test(s)&&/145/.test(s)},
@@ -1179,7 +1179,9 @@ const matNum=q=>String(q??'').replace(/\s*міш\.?\s*$/,'').trim();
 function matQty(name,q){q=matNum(q);const n=parseFloat(q.replace(',','.'));
   if(isBagMat(name)&&/^\d+([.,]\d+)?$/.test(q)&&n>0&&n<BAG_MAX)return q+' міш.';return q;}
 function matHint(name,q){if(!isBagMat(name))return'';const n=parseFloat(matNum(q).replace(',','.'));
-  if(!n)return'до 25 — мішки, від 25 — штуки';return n<BAG_MAX?'🛍 мішків':'на рамки, шт';}
+  if(!n)return'до 25 — мішки, від 25 — штуки';if(n<BAG_MAX)return'🛍 мішків';
+  const p=Math.floor(n/BAG_MAX),r=n-p*BAG_MAX;return`📦 ${n} шт = ${p} ${plural(p,'пачка','пачки','пачок')}${r?` + ${r} шт`:''}`;}
+const plural=(n,a,b,c)=>{const m=n%10,h=n%100;return m===1&&h!==11?a:m>=2&&m<=4&&(h<12||h>14)?b:c;};
 // Кількості запису за постійною назвою (для виправлення старих записів).
 function matQtyMap(items){const m={};(items||[]).forEach(i=>{const k=matCanon(i.name),q=matNum(i.qty);if(!q)return;m[k]=m[k]?m[k]+' + '+q:q;});return m;}
 

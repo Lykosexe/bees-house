@@ -407,6 +407,10 @@ test('simple delivery: side boards under 25 are bags', () => withApp(matDB(), as
   await page.fill('#wiz input[data-mat="Бочина 300"]', '6');
   if (!(await page.textContent('#wiz')).includes('мішків')) throw new Error('no bags hint');
   await page.fill('#wiz input[data-mat="Бочина 145"]', '300');
+  if (!(await page.textContent('#wiz')).includes('300 шт = 12 пачок')) throw new Error('no packs hint');
+  await page.fill('#wiz input[data-mat="Бочина 230"]', '51');
+  if (!(await page.textContent('#wiz')).includes('51 шт = 2 пачки + 1 шт')) throw new Error('no packs remainder');
+  await page.fill('#wiz input[data-mat="Бочина 230"]', '');
   await page.fill('#wiz input[data-mat="Низ"]', '10');
   await page.click('#wiz-save');
   eq((await getDB(page)).records.at(-1).items,
