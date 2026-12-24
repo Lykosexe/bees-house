@@ -178,6 +178,10 @@ body.simple .tabbar{display:none;}
 .wz-big{width:100%;font-size:34px;font-weight:700;text-align:center;background:var(--bg2);border-radius:14px;padding:14px;margin-bottom:10px;box-shadow:var(--shadow);}
 .wz-mat{display:flex;gap:8px;align-items:center;padding:10px 0;border-bottom:1px solid var(--sep);font-size:18px;}
 .wz-mat:last-child{border-bottom:none;}
+.wz-hint{font-size:13px;color:var(--text2);margin-top:2px;}
+.edit-row{flex-wrap:wrap;}
+.d-hint{flex-basis:100%;font-size:12px;color:var(--text2);margin:-4px 0 0 4px;}
+.d-hint:empty{display:none;}
 .wz-mat input{width:110px;flex-shrink:0;text-align:center;font-size:20px;font-weight:700;background:var(--bg3);border-radius:10px;padding:8px;}
 </style>
 </head>
@@ -1145,16 +1149,52 @@ function saveFrames(){
 }
 
 // ── Delivery modal ────────────────────────────────────────────────────────
-function addDItem(name='',qty=''){
-  const c=document.getElementById('d-items');const div=document.createElement('div');div.className='edit-row';
-  div.innerHTML=`<input class="fi" style="flex:2;background:var(--bg2);border-radius:9px;padding:10px 12px;" placeholder="Назва" value="${name}"><input class="fi" style="flex:1;background:var(--bg2);border-radius:9px;padding:10px 12px;" placeholder="К-сть" value="${qty}"><button onclick="this.parentElement.remove()" style="color:var(--red);font-size:22px;flex-shrink:0;padding:0 4px;">×</button>`;
+// ── Матеріали завезення: один порядок для обох режимів ──────────────────
+// Верхи різні (300/145), низ один на всі рамки, бочини за розміром, далі дрібне.
+// Бочини: до 25 — це мішки, від 25 — кількість на рамки.
+const MATS=[
+  {n:'Верх 300',t:s=>/верх/.test(s)&&/300/.test(s)},
+  {n:'Верх 145',t:s=>/верх/.test(s)&&/145/.test(s)},
+  {n:'Низ',t:s=>/низ/.test(s)},
+  {n:'Бочина 300',t:s=>/бочин/.test(s)&&/300/.test(s),bag:1},
+  {n:'Бочина 230',t:s=>/бочин/.test(s)&&/230/.test(s),bag:1},
+  {n:'Бочина 145',t:s=>/бочин/.test(s)&&/145/.test(s),bag:1},
+  {n:'Скоби',t:s=>/скоб/.test(s)},
+  {n:'Цвяхи',t:s=>/цвях/.test(s)},
+  {n:'Дріт',t:s=>/дріт|дрот/.test(s)},
+  {n:'Скотч (бухти)',t:s=>/скотч/.test(s)},
+  {n:'Втулки',t:s=>/втулк/.test(s)},
+];
+const BAG_MAX=25;
+function matCanon(name){const s=(name||'').toLowerCase();const m=MATS.find(m=>m.t(s));return m?m.n:(name||'').trim();}
+const isBagMat=name=>!!(MATS.find(m=>m.n===matCanon(name))||{}).bag;
+// Список для вибору: спершу постійні позиції, потім інше, що вже траплялося.
+function matList(extra=[]){
+  const names=MATS.map(m=>m.n);const add=n=>{n=matCanon(n);if(n&&!names.includes(n))names.push(n);};
+  DB.warehouse.items.forEach(i=>add(i.name));DB.records.filter(r=>r.type==='delivery').forEach(r=>(r.items||[]).forEach(i=>add(i.name)));
+  extra.forEach(add);return names;
+}
+const matNum=q=>String(q??'').replace(/\s*міш\.?\s*$/,'').trim();
+// Що зберегти: бочини до 25 штук записуються як мішки («6 міш.»).
+function matQty(name,q){q=matNum(q);const n=parseFloat(q.replace(',','.'));
+  if(isBagMat(name)&&/^\d+([.,]\d+)?$/.test(q)&&n>0&&n<BAG_MAX)return q+' міш.';return q;}
+function matHint(name,q){if(!isBagMat(name))return'';const n=parseFloat(matNum(q).replace(',','.'));
+  if(!n)return'до 25 — мішки, від 25 — штуки';return n<BAG_MAX?'🛍 мішків':'на рамки, шт';}
+// Кількості запису за постійною назвою (для виправлення старих записів).
+function matQtyMap(items){const m={};(items||[]).forEach(i=>{const k=matCanon(i.name),q=matNum(i.qty);if(!q)return;m[k]=m[k]?m[k]+' + '+q:q;});return m;}
+
+function addDItem(name='',qty='',auto=false){
+  const c=document.getElementById('d-items');const div=document.createElement('div');div.className='edit-row';if(auto)div.dataset.auto='1';
+  div.innerHTML=`<input class="fi" style="flex:2;background:var(--bg2);border-radius:9px;padding:10px 12px;" placeholder="Назва" value="${esc(name)}"><input class="fi" inputmode="decimal" style="flex:1;background:var(--bg2);border-radius:9px;padding:10px 12px;" placeholder="К-сть" value="${esc(qty)}"><button onclick="this.parentElement.remove()" style="color:var(--red);font-size:22px;flex-shrink:0;padding:0 4px;">×</button><div class="d-hint"></div>`;
+  const[ni,qi]=div.querySelectorAll('input');const hint=()=>{div.querySelector('.d-hint').textContent=matHint(ni.value,qi.value);};
+  ni.oninput=qi.oninput=hint;hint();
   c.appendChild(div);
 }
 
 function openModal_delivery(){
   document.getElementById('edit-did').value='';document.getElementById('md-title').textContent='📦 Завезення';
   document.getElementById('d-worker').innerHTML=DB.workers.map(w=>`<option value="${w.id}">${w.name}</option>`).join('');
-  document.getElementById('d-date').value=todayStr();document.getElementById('d-note').value='';document.getElementById('d-items').innerHTML='';addDItem();openModal('m-delivery');
+  document.getElementById('d-date').value=todayStr();document.getElementById('d-note').value='';document.getElementById('d-items').innerHTML='';matList().forEach(n=>addDItem(n,'',true));openModal('m-delivery');
 }
 
 function openEditDelivery(recId){
@@ -1163,13 +1203,16 @@ function openEditDelivery(recId){
     document.getElementById('edit-did').value=recId;document.getElementById('md-title').textContent='✏️ Редагувати завезення';
     document.getElementById('d-worker').innerHTML=DB.workers.map(w=>`<option value="${w.id}" ${w.id===r.workerId?'selected':''}>${w.name}</option>`).join('');
     document.getElementById('d-date').value=r.date;document.getElementById('d-note').value=r.note||'';
-    document.getElementById('d-items').innerHTML='';(r.items||[]).forEach(i=>addDItem(i.name,i.qty||''));openModal('m-delivery');
+    const qm=matQtyMap(r.items);document.getElementById('d-items').innerHTML='';
+    (r.items||[]).filter(i=>!matNum(i.qty)).forEach(i=>addDItem(i.name,''));
+    matList((r.items||[]).map(i=>i.name)).forEach(n=>addDItem(n,qm[n]||'',true));openModal('m-delivery');
   },350);
 }
 
 function saveDelivery(){
   const wid=document.getElementById('d-worker').value;const rows=document.getElementById('d-items').children;
-  const items=[];for(const row of rows){const inputs=row.querySelectorAll('input');const name=inputs[0].value.trim();if(name)items.push({name,qty:inputs[1].value.trim()});}
+  const items=[];for(const row of rows){const inputs=row.querySelectorAll('input');const name=inputs[0].value.trim(),qty=inputs[1].value.trim();
+    if(name&&(qty||!row.dataset.auto))items.push({name,qty:matQty(name,qty)});}
   if(!items.length){alert('Додайте хоча б одну позицію');return;}
   const editId=document.getElementById('edit-did').value;
   const rec={id:editId||gid(),date:document.getElementById('d-date').value||todayStr(),type:'delivery',workerId:wid,items,note:document.getElementById('d-note').value};
@@ -1429,12 +1472,9 @@ function wizHow(){
       ${debt>0?`<button id="wiz-alldebt" class="btn bpo" style="margin-bottom:12px;font-size:18px;" onclick="WZ.amount='${debt}';document.getElementById('wiz-amount').value='${debt}';wizTotal()">Весь борг · ${fmt(debt)} ₴</button>`:''}
       <input class="fi" id="wiz-reason" placeholder="За що (необов'язково)" value="${esc(WZ.reason||'')}" oninput="WZ.reason=this.value" style="margin-bottom:4px;">`;
   }else{
-    const names=[];const add=n=>{n=(n||'').trim();if(n&&!names.includes(n))names.push(n);};
-    DB.warehouse.items.forEach(i=>add(i.name));DB.records.filter(r=>r.type==='delivery').forEach(r=>(r.items||[]).forEach(i=>add(i.name)));
-    (WZ.items||[]).forEach(i=>add(i.name));
-    const q=n=>{const it=(WZ.items||[]).find(i=>i.name===n);return it?it.qty:'';};
+    const names=matList((WZ.items||[]).map(i=>i.name));const qm=matQtyMap(WZ.items);
     mid=`<div class="wz-q">Що привезли?</div><div class="wz-card" style="padding:4px 14px;">`
-      +names.map(n=>`<div class="wz-mat"><div style="flex:1;">${esc(n)}</div><input data-mat="${esc(n)}" placeholder="к-сть" value="${esc(q(n))}"></div>`).join('')
+      +names.map(n=>`<div class="wz-mat"><div style="flex:1;min-width:0;">${esc(n)}<div class="wz-hint">${matHint(n,qm[n])}</div></div><input data-mat="${esc(n)}" inputmode="decimal" placeholder="к-сть" value="${esc(qm[n]||'')}" oninput="this.previousElementSibling.querySelector('.wz-hint').textContent=matHint(this.dataset.mat,this.value)"></div>`).join('')
       +`<div class="wz-mat"><input id="wiz-other-name" placeholder="Інше: назва" style="flex:1;min-width:0;width:auto;text-align:left;font-weight:500;"><input id="wiz-other-qty" placeholder="к-сть"></div></div>`;
   }
   b.innerHTML=head+mid+date+`<button class="wz-save" id="wiz-save" onclick="wizSave()">Записати</button>`+del;
@@ -1466,7 +1506,7 @@ function wizSave(){
     const a=parseFloat(document.getElementById('wiz-amount').value);if(!a){alert('Вкажіть суму');return;}
     rec={...base,type:'payment',amount:a,reason:(document.getElementById('wiz-reason').value||'').trim()};
   }else{
-    const items=[];document.querySelectorAll('#wiz-body [data-mat]').forEach(i=>{const q=i.value.trim();if(q)items.push({name:i.dataset.mat,qty:q});});
+    const items=[];document.querySelectorAll('#wiz-body [data-mat]').forEach(i=>{const q=i.value.trim();if(q)items.push({name:i.dataset.mat,qty:matQty(i.dataset.mat,q)});});
     const on=document.getElementById('wiz-other-name').value.trim(),oq=document.getElementById('wiz-other-qty').value.trim();
     if(on)items.push({name:on,qty:oq});
     if(!items.length){alert('Вкажіть, що привезли');return;}

@@ -386,6 +386,59 @@ test('no zoom: viewport locked and inputs at least 16px', () => withApp(debtDB()
   eq(small, [], 'inputs under 16px');
 }));
 
+// ── Список матеріалів у завезенні ────────────────────────────────────────
+const MAT_ORDER = ['Верх 300', 'Верх 145', 'Низ', 'Бочина 300', 'Бочина 230', 'Бочина 145', 'Скоби', 'Цвяхи', 'Дріт', 'Скотч (бухти)', 'Втулки'];
+const deliv = (id, items) => ({ id, date: '2026-12-03', type: 'delivery', workerId: 'w1', items, note: '' });
+const matDB = () => baseDB({
+  workers: [W('w1', 'Іван')],
+  records: [deliv('d1', [{ name: 'Верх 300 (Дадан)', qty: '1500' }, { name: 'Бочина 300 (мішки)', qty: '6' }]),
+    deliv('d2', [{ name: 'Низ 145', qty: '1000' }, { name: 'Бочини 300', qty: '500' }, { name: 'Клей', qty: '1' }])],
+  warehouse: { items: [{ id: 'i1', name: 'Бочина 230', unit: 'шт' }], operations: [] },
+});
+const matNames = (page, sel) => page.$$eval(sel, els => els.map(e => e.dataset.mat || e.value));
+
+test('simple delivery: fixed order, old names merged', () => withApp(matDB(), async page => {
+  await page.click('[data-act="delivery"]');
+  eq(await matNames(page, '#wiz [data-mat]'), [...MAT_ORDER, 'Клей'], 'order');
+}, simpleOpts));
+
+test('simple delivery: side boards under 25 are bags', () => withApp(matDB(), async page => {
+  await page.click('[data-act="delivery"]');
+  await page.fill('#wiz input[data-mat="Бочина 300"]', '6');
+  if (!(await page.textContent('#wiz')).includes('мішків')) throw new Error('no bags hint');
+  await page.fill('#wiz input[data-mat="Бочина 145"]', '300');
+  await page.fill('#wiz input[data-mat="Низ"]', '10');
+  await page.click('#wiz-save');
+  eq((await getDB(page)).records.at(-1).items,
+    [{ name: 'Низ', qty: '10' }, { name: 'Бочина 300', qty: '6 міш.' }, { name: 'Бочина 145', qty: '300' }], 'items');
+}, simpleOpts));
+
+test('full delivery: list filled in, empty rows skipped', () => withApp(matDB(), async page => {
+  await page.evaluate(() => openModal_delivery());
+  const names = await page.$$eval('#d-items .edit-row', rows => rows.map(r => r.querySelector('input').value));
+  eq(names, [...MAT_ORDER, 'Клей'], 'prefilled');
+  const qty = n => `#d-items .edit-row:nth-child(${MAT_ORDER.indexOf(n) + 1}) input:nth-of-type(2)`;
+  await page.fill(qty('Верх 145'), '500');
+  await page.fill(qty('Бочина 230'), '10');
+  await page.evaluate(() => saveDelivery());
+  eq((await getDB(page)).records.at(-1).items, [{ name: 'Верх 145', qty: '500' }, { name: 'Бочина 230', qty: '10 міш.' }], 'items');
+}));
+
+test('full delivery: edit old record keeps quantities', () => withApp(matDB(), async page => {
+  await page.evaluate(() => openEditDelivery('d1'));
+  await page.waitForTimeout(450);
+  await page.evaluate(() => saveDelivery());
+  eq((await getDB(page)).records.find(r => r.id === 'd1').items,
+    [{ name: 'Верх 300', qty: '1500' }, { name: 'Бочина 300', qty: '6 міш.' }], 'items');
+}));
+
+test('simple edit delivery shows plain number for bags', () => withApp(baseDB({
+  workers: [W('w1', 'Іван')], records: [deliv('d1', [{ name: 'Бочина 300', qty: '6 міш.' }])],
+}), async page => {
+  await page.click('#sm-recent [data-rec="d1"]');
+  eq(await page.inputValue('#wiz input[data-mat="Бочина 300"]'), '6', 'prefill');
+}, simpleOpts));
+
 // @@TESTS@@
 
 (async () => {
