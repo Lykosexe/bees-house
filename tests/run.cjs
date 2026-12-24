@@ -375,6 +375,17 @@ test('simple edit recent record', () => withApp(simpleDB(), async page => {
   eq(db.records[0].dadan, 12, 'edited');
 }, simpleOpts));
 
+// ── Без зуму на iPhone ───────────────────────────────────────────────────
+// iPhone збільшує сторінку, якщо поле менше 16px або від подвійного дотику.
+test('no zoom: viewport locked and inputs at least 16px', () => withApp(debtDB(), async page => {
+  const vp = await page.getAttribute('meta[name=viewport]', 'content');
+  if (!/maximum-scale=1/.test(vp) || !/user-scalable=no/.test(vp)) throw new Error('viewport not locked: ' + vp);
+  await page.evaluate(() => { openModal_delivery(); addDItem(); openModal_frames(); openModal_payment(); openModal_adjust(); });
+  const small = await page.evaluate(() => [...document.querySelectorAll('input:not([type=hidden]),select,textarea')]
+    .filter(e => parseFloat(getComputedStyle(e).fontSize) < 16).map(e => e.id || e.className || e.outerHTML.slice(0, 60)));
+  eq(small, [], 'inputs under 16px');
+}));
+
 // @@TESTS@@
 
 (async () => {
